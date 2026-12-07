@@ -47,6 +47,14 @@
       if (body.meta && m[2] === 'script') { p.pages = body.meta.pages || 0; p.scenes = body.meta.scenes || 0; }
       persist(); return { ok: true, version };
     }
+    if (path === '/api/planner') return { projects: db.projects.map((p) => ({ ...p, docs: Object.fromEntries(['script', 'breakdown', 'schedule', 'contacts'].map((k) => [k, (db.docs[p.id + ':' + k] || {}).data]).filter(([, v]) => v)) })) };
+    if ((m = path.match(/^\/api\/me\/docs\/([a-z]+)$/))) {
+      const k = 'user:' + m[1];
+      if (method === 'GET') return db.docs[k] || { data: null, version: 0 };
+      const version = ((db.docs[k] || {}).version || 0) + 1;
+      db.docs[k] = { data: body.data, version, updated_at: Date.now() }; persist(); return { ok: true, version };
+    }
+    if (/\/email$/.test(path)) throw err('email_unavailable', 503);
     if (path === '/api/export') return { projects: db.projects.map((p) => ({ ...p, docs: Object.fromEntries(Object.entries(db.docs).filter(([k]) => k.startsWith(p.id + ':')).map(([k, v]) => [k.split(':')[1], v.data])) })) };
     return { ok: true };
   }
@@ -92,6 +100,10 @@
     loadDoc: (id, kind) => request('GET', `/api/projects/${id}/docs/${kind}`),
     saveDoc: (id, kind, data, version, meta, force) => request('POST', `/api/projects/${id}/docs/${kind}`, { data, version, meta, force }),
     exportAll: () => request('GET', '/api/export'),
+    planner: () => request('GET', '/api/planner').then((r) => r.projects),
+    loadUserDoc: (kind) => request('GET', '/api/me/docs/' + kind),
+    saveUserDoc: (kind, data, version) => request('POST', '/api/me/docs/' + kind, { data, version }),
+    emailSheet: (id, payload) => request('POST', `/api/projects/${id}/email`, payload),
     // Images: on the server they go to file storage; in local mode they stay inside the document as small data URLs
     async uploadImage(id, blob) {
       if (mode === 'local') return new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });

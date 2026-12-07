@@ -11,7 +11,7 @@
     { group: 'group_shoot', items: [['schedule', '☰'], ['callsheets', '✉']] },
     { group: 'group_manage', items: [['budget', 'R'], ['contacts', '☺']] },
   ];
-  const BUILT = { script: () => ScriptEditor, breakdown: () => Breakdown, shots: () => ShotList, storyboard: () => Storyboard, schedule: () => Schedule, callsheets: () => CallSheets };
+  const BUILT = { script: () => ScriptEditor, breakdown: () => Breakdown, shots: () => ShotList, storyboard: () => Storyboard, schedule: () => Schedule, callsheets: () => CallSheets, budget: () => Budget, contacts: () => Contacts };
   let user = null;
   let current = null; // mounted module (has destroy/relabel)
 
@@ -227,14 +227,14 @@
     view.innerHTML = '';
     view.appendChild(topbar([{ text: t('all_projects'), href: '#/' }, { text: t('nav_bookings') }]));
     const pane = h('main', 'pane solo');
-    soonPanel(pane, 'bookings');
     view.appendChild(pane);
+    current = Planner.mount(pane);
   }
 
   // ---------- Router ----------
   async function route(keep) {
     if (current) {
-      if (keep && current.relabel && /#\/p\/\d+\/[a-z]+/.test(location.hash)) { // language switch: keep the module open, just relabel
+      if (keep && current.relabel && (/#\/p\/\d+\/[a-z]+/.test(location.hash) || location.hash === '#/planner')) { // language switch: keep the module open, just relabel
         document.querySelectorAll('.topbar').forEach((b) => b.replaceWith(topbarFor()));
         document.querySelectorAll('.rail-item .ri-text').forEach((s) => { const k = s.parentElement.getAttribute('href').split('/').pop(); s.textContent = t('mod_' + k); });
         document.querySelectorAll('.rail-group').forEach((g, i) => { g.textContent = t(MODULES[i].group); });
@@ -254,6 +254,7 @@
   }
   let lastProjectTitle = '';
   function topbarFor() {
+    if (location.hash === '#/planner') return topbar([{ text: t('all_projects'), href: '#/' }, { text: t('nav_bookings') }]);
     const here = document.querySelector('.crumbs .here');
     lastProjectTitle = here ? here.textContent : lastProjectTitle;
     return topbar([{ text: t('all_projects'), href: '#/' }, { text: lastProjectTitle }]);

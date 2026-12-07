@@ -23,9 +23,18 @@
 - Sign-in page shows who makes Draaiboek + links to home and privacy notice; bilingual POPIA privacy notice page;
   "Delete my account" (password-confirmed) removes account, projects and images
 - Still to do: emailing call sheets (needs Cast & crew contacts and an email service, phase 4)
-## Phase 4: budget, cast & crew, crew planner (Float-style)
-- Budget in rand with categories and totals; contacts for cast/crew/locations/suppliers
-- Crew planner: one calendar across all projects showing who/what is booked when, clashes and open days
+## Phase 4: budget, cast & crew, call sheet email, crew planner (DONE)
+- Cast & crew: cast, crew, extras, locations, suppliers; link actors to characters; email, phone, rate per day/week/flat;
+  shows characters still to cast
+- Budget in rand: SA indie template (above/below the line, post, other), lines with qty x rate, actuals and variance,
+  contingency %, top sheet, print; "Add cast & crew costs" uses rates from Cast & crew and days from the schedule
+- Call sheets: actor names and crew filled from Cast & crew; "Email call sheet" to chosen people in Cast & crew.
+  Server only emails people in that project's Cast & crew list, escapes everything, max 60 per send / 150 per day.
+  Needs MAIL_FROM + either RESEND_API_KEY (Resend free tier) or a Cloudflare Email Sending binding EMAIL (Workers Paid).
+  Without that it offers "Open in my email app" with everyone filled in.
+- Crew planner (like Float): one timeline across all projects; automatic bookings from shoot days + Cast & crew,
+  manual bookings (shoot/prep/hold/unavailable) incl. gear, clash detection; stored in per-user doc `planner`
+
 ## Phase 5: collaboration + business
 - Share projects with team members (roles), comments, revision colours, real page-accurate pagination
 - Plans and PayFast payments (like Stroom); link with Stroom/Stream Cinema Club creators

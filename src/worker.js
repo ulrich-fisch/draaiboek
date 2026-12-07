@@ -7,11 +7,14 @@ const COOKIE = 'draaiboek_session';
 const MAX_DOC_BYTES = 2_000_000; // ~2 MB of JSON per document (a feature script is ~150 KB)
 export const DOC_KINDS = new Set(['script', 'breakdown', 'shots', 'storyboard', 'schedule', 'callsheets', 'budget', 'contacts']);
 // Images live in the R2 bucket bound as FILES, under p<projectId>/<random name>
+export const USER_DOC_KINDS = new Set(['planner']);
+const MAIL_MAX_RECIPIENTS = 60;
+const MAIL_PER_DAY = 150;
 export const PROJECT_KINDS = new Set(['feature', 'short', 'episode', 'music_video', 'commercial', 'documentary', 'other']);
 const enc = new TextEncoder();
 
 // Bump this whenever a CREATE/ALTER below changes. The database remembers which version it has.
-const SCHEMA = '2026-12-07a';
+const SCHEMA = '2026-12-07b';
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -55,6 +58,10 @@ async function migrate(db) {
       pages REAL NOT NULL DEFAULT 0, scenes INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS projects_user ON projects (user_id, updated_at)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS user_docs (
+      user_id INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, kind))`),
     db.prepare(`CREATE TABLE IF NOT EXISTS docs (
       project_id INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL,
       version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL,
@@ -152,6 +159,62 @@ async function deleteProjectFiles(env, projectId) {
   } while (cursor);
 }
 
+// ---- Email helpers. Everything the browser sends is treated as plain text and escaped. ----
+const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const cap = (v, n) => String(v ?? '').slice(0, n);
+function sheetParts(sheet) {
+  const blocks = Array.isArray(sheet.blocks) ? sheet.blocks.slice(0, 12) : [];
+  return {
+    title: cap(sheet.title, 150), subtitle: cap(sheet.subtitle, 200), call: cap(sheet.call, 20), callLabel: cap(sheet.callLabel, 40),
+    info: Array.isArray(sheet.info) ? sheet.info.slice(0, 20).map((r) => [cap(r[0], 60), cap(r[1], 300)]) : [],
+    blocks: blocks.map((b) => ({ heading: cap(b.heading, 80), rows: (Array.isArray(b.rows) ? b.rows.slice(0, 150) : []).map((r) => (Array.isArray(r) ? r.slice(0, 10).map((c) => cap(c, 300)) : [])) })),
+    footer: cap(sheet.footer, 200),
+  };
+}
+function renderMail(sheet, message, u) {
+  const s = sheetParts(sheet);
+  const td = 'style="border:1px solid #d1d5db;padding:4px 8px;font-size:13px;vertical-align:top"';
+  const th = 'style="border:1px solid #d1d5db;padding:4px 8px;font-size:11px;text-align:left;background:#f1f5f9;text-transform:uppercase"';
+  let out = '<div style="font-family:Arial,Helvetica,sans-serif;color:#111;max-width:720px">';
+  if (message) out += `<p style="font-size:14px;white-space:pre-wrap">${escHtml(message)}</p>`;
+  out += `<h1 style="font-size:22px;margin:16px 0 2px">${escHtml(s.title)}</h1><div style="color:#555;font-size:14px">${escHtml(s.subtitle)}</div>`;
+  if (s.call) out += `<div style="display:inline-block;border:2px solid #111;border-radius:6px;padding:4px 14px;margin:12px 0"><div style="font-size:10px;text-transform:uppercase;color:#666">${escHtml(s.callLabel)}</div><div style="font-size:26px;font-weight:bold">${escHtml(s.call)}</div></div>`;
+  if (s.info.length) out += '<table style="border-collapse:collapse;margin:8px 0">' + s.info.map(([k, v]) => `<tr><td style="padding:2px 12px 2px 0;color:#666;font-size:13px">${escHtml(k)}</td><td style="padding:2px 0;font-size:13px;white-space:pre-wrap">${escHtml(v)}</td></tr>`).join('') + '</table>';
+  s.blocks.forEach((b) => {
+    if (!b.rows.length) return;
+    const [head, ...rows] = b.rows;
+    out += `<h2 style="font-size:13px;text-transform:uppercase;background:#111;color:#fff;padding:4px 8px;margin:16px 0 0">${escHtml(b.heading)}</h2><table style="border-collapse:collapse;width:100%">`;
+    out += '<tr>' + head.map((c) => `<th ${th}>${escHtml(c)}</th>`).join('') + '</tr>';
+    out += rows.map((r) => '<tr>' + r.map((c) => `<td ${td}>${escHtml(c)}</td>`).join('') + '</tr>').join('') + '</table>';
+  });
+  out += `<p style="color:#888;font-size:11px;margin-top:20px">${escHtml(s.footer || 'Sent with Draaiboek')} · ${escHtml(u.name || '')} &lt;${escHtml(u.email)}&gt;</p></div>`;
+  return out;
+}
+function mailText(sheet, message) {
+  const s = sheetParts(sheet);
+  const lines = [];
+  if (message) lines.push(message, '');
+  lines.push(s.title, s.subtitle);
+  if (s.call) lines.push(`${s.callLabel}: ${s.call}`);
+  s.info.forEach(([k, v]) => lines.push(`${k}: ${v}`));
+  s.blocks.forEach((b) => { if (b.rows.length) { lines.push('', b.heading.toUpperCase()); b.rows.slice(1).forEach((r) => lines.push(r.filter(Boolean).join(' | '))); } });
+  return lines.join('\n');
+}
+// Uses Cloudflare Email Sending (binding EMAIL, Workers Paid plan) if present, otherwise Resend (secret RESEND_API_KEY, free tier)
+async function sendMail(env, { from, to, name, replyTo, subject, html, text }) {
+  if (env.EMAIL) {
+    const m = String(from).match(/^(.*)<([^>]+)>\s*$/);
+    await env.EMAIL.send({ to: [{ email: to, name }], from: m ? { email: m[2].trim(), name: m[1].trim().replace(/^"|"$/g, '') } : { email: from }, replyTo: replyTo ? { email: replyTo } : undefined, subject, html, text });
+    return true;
+  }
+  const r = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from, to: [to], reply_to: replyTo || undefined, subject, html, text }),
+  });
+  return r.ok;
+}
+
 async function api(request, env, url) {
   if (!env.DB) return fail('unavailable', 503);
   try { await init(env.DB); } catch { return json({ error: 'starting' }, 503, { 'Retry-After': '3' }); }
@@ -233,6 +296,7 @@ async function api(request, env, url) {
     await db.batch([
       db.prepare('DELETE FROM projects WHERE user_id = ?').bind(u.id),
       db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(u.id),
+      db.prepare('DELETE FROM user_docs WHERE user_id = ?').bind(u.id),
       db.prepare('DELETE FROM users WHERE id = ?').bind(u.id),
     ]);
     return json({ ok: true }, 200, { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` });
@@ -321,6 +385,69 @@ async function api(request, env, url) {
     return json({ ok: true, version, updated_at: now });
   }
 
+  // ---- Per-user documents (e.g. the crew planner, which spans all projects) ----
+  let um = path.match(/^\/api\/me\/docs\/([a-z]+)$/);
+  if (um) {
+    const kind = um[1];
+    if (!USER_DOC_KINDS.has(kind)) return fail('not_found', 404);
+    const row = await db.prepare('SELECT data, version, updated_at FROM user_docs WHERE user_id = ? AND kind = ?').bind(u.id, kind).first();
+    if (!post) return json(row ? { data: JSON.parse(row.data), version: row.version, updated_at: row.updated_at } : { data: null, version: 0 });
+    const data = JSON.stringify(body.data ?? null);
+    if (data.length > MAX_DOC_BYTES) return fail('too_large', 413);
+    const base = Number(body.version) || 0, now = Date.now();
+    if (row && !body.force && base !== row.version) return json({ error: 'conflict', version: row.version, data: JSON.parse(row.data) }, 409);
+    if (!row) {
+      try { await db.prepare('INSERT INTO user_docs (user_id, kind, data, version, updated_at) VALUES (?, ?, ?, 1, ?)').bind(u.id, kind, data, now).run(); }
+      catch { return fail('conflict', 409); }
+      return json({ ok: true, version: 1, updated_at: now });
+    }
+    const r = await db.prepare('UPDATE user_docs SET data = ?, version = ?, updated_at = ? WHERE user_id = ? AND kind = ? AND version = ?')
+      .bind(data, row.version + 1, now, u.id, kind, row.version).run();
+    if (r.meta && r.meta.changes === 0) return fail('conflict', 409);
+    return json({ ok: true, version: row.version + 1, updated_at: now });
+  }
+
+  // ---- Crew planner: what it needs from every project in one trip ----
+  if (path === '/api/planner' && !post) {
+    const projects = (await db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC LIMIT 200').bind(u.id).all()).results;
+    const out = [];
+    for (const p of projects) {
+      const docs = (await db.prepare("SELECT kind, data FROM docs WHERE project_id = ? AND kind IN ('script', 'breakdown', 'schedule', 'contacts')").bind(p.id).all()).results;
+      out.push({ ...publicProject(p), docs: Object.fromEntries(docs.map((d) => [d.kind, JSON.parse(d.data)])) });
+    }
+    return json({ projects: out });
+  }
+
+  // ---- Email a call sheet to people in the project's Cast & crew list ----
+  m = path.match(/^\/api\/projects\/(\d+)\/email$/);
+  if (m && post) {
+    const p = await ownProject(db, u.id, Number(m[1]));
+    if (!p) return fail('not_found', 404);
+    const from = env.MAIL_FROM;
+    if (!from || (!env.EMAIL && !env.RESEND_API_KEY)) return fail('email_unavailable', 503);
+    const crow = await db.prepare("SELECT data FROM docs WHERE project_id = ? AND kind = 'contacts'").bind(p.id).first();
+    const people = (crow && JSON.parse(crow.data) && JSON.parse(crow.data).people) || [];
+    const ids = Array.isArray(body.to) ? body.to.map(String) : [];
+    // Only people already in this project's Cast & crew list can be emailed (so this can't become a spam tool)
+    const to = people.filter((x) => ids.includes(String(x.id)) && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(x.email || '').trim()));
+    if (!to.length) return fail('no_recipients', 400);
+    if (to.length > MAIL_MAX_RECIPIENTS) return fail('too_many_recipients', 400);
+    const key = 'mail:' + u.id;
+    const sent = await db.prepare('SELECT COUNT(*) AS n FROM attempts WHERE key = ? AND at >= ?').bind(key, Date.now() - 24 * 3600 * 1000).first();
+    if (sent.n + to.length > MAIL_PER_DAY) return fail('mail_limit', 429);
+    const subject = cleanText(body.subject, 150) || p.title;
+    const html = renderMail(body.sheet || {}, cleanText(body.message, 2000), u);
+    const text = mailText(body.sheet || {}, cleanText(body.message, 2000));
+    const results = [];
+    for (const person of to) {
+      let ok = false;
+      try { ok = await sendMail(env, { from, to: String(person.email).trim(), name: cleanText(person.name, 80), replyTo: u.email, subject, html, text }); } catch (e) { ok = false; }
+      if (ok) await noteAttempt(db, key);
+      results.push({ id: person.id, ok });
+    }
+    return json({ sent: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).map((r) => r.id) });
+  }
+
   // ---- Data export (POPIA: people may take all their data with them) ----
   if (path === '/api/export' && !post) {
     const projects = (await db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY id').bind(u.id).all()).results;
@@ -329,7 +456,8 @@ async function api(request, env, url) {
       const docs = (await db.prepare('SELECT kind, data, updated_at FROM docs WHERE project_id = ?').bind(p.id).all()).results;
       out.push({ ...publicProject(p), docs: Object.fromEntries(docs.map((d) => [d.kind, JSON.parse(d.data)])) });
     }
-    return json({ account: { email: u.email, name: u.name, plan: u.plan }, projects: out, exported_at: new Date().toISOString() }, 200,
+    const udocs = (await db.prepare('SELECT kind, data FROM user_docs WHERE user_id = ?').bind(u.id).all()).results;
+    return json({ account: { email: u.email, name: u.name, plan: u.plan }, projects: out, planner: Object.fromEntries(udocs.map((d) => [d.kind, JSON.parse(d.data)])), exported_at: new Date().toISOString() }, 200,
       { 'Content-Disposition': 'attachment; filename="draaiboek-data.json"' });
   }
 
