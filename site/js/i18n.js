@@ -164,6 +164,10 @@
       rev_start_confirm: 'Start the {c} revision? Lines you change from now on get a * in the margin, and printed pages show the revision colour and date.',
       rev_c0: 'White', rev_c1: 'Blue', rev_c2: 'Pink', rev_c3: 'Yellow', rev_c4: 'Green', rev_c5: 'Goldenrod', rev_c6: 'Buff', rev_c7: 'Salmon', rev_c8: 'Cherry',
       rev_label: '{c} revision · {d}', page_breaks: 'Page breaks',
+      pl_people: 'People', pl_projects: 'Projects', pl_zoom_days: 'Days', pl_zoom_weeks: 'Weeks', pl_zoom_months: 'Months',
+      pl_search: 'Search people…', pl_all_projects: 'All projects', pl_wk: 'Wk {n}', pl_booked: '{n}d booked', pl_other_people: 'Other',
+      pl_drag_hint: 'Drag across a row to book someone for several days. Drag a booking to move it, or its edge to make it longer.',
+      pl_shoot_days: '{n} shoot days', pl_people_count: '{n} people', pl_unavailable: 'Unavailable', pl_no_match: 'Nobody matches that search.',
     },
     af: {
       app_tagline: 'Skryf dit. Beplan dit. Skiet dit.',
@@ -318,6 +322,10 @@
       rev_start_confirm: 'Begin die {c} hersiening? Reëls wat jy van nou af verander, kry ’n * in die kantlyn, en gedrukte bladsye wys die hersieningskleur en datum.',
       rev_c0: 'Wit', rev_c1: 'Blou', rev_c2: 'Pienk', rev_c3: 'Geel', rev_c4: 'Groen', rev_c5: 'Goudgeel', rev_c6: 'Ligbruin', rev_c7: 'Salm', rev_c8: 'Kersierooi',
       rev_label: '{c} hersiening · {d}', page_breaks: 'Bladsybreuke',
+      pl_people: 'Mense', pl_projects: 'Projekte', pl_zoom_days: 'Dae', pl_zoom_weeks: 'Weke', pl_zoom_months: 'Maande',
+      pl_search: 'Soek mense…', pl_all_projects: 'Alle projekte', pl_wk: 'Wk {n}', pl_booked: '{n}d bespreek', pl_other_people: 'Ander',
+      pl_drag_hint: 'Sleep oor ’n ry om iemand vir ’n paar dae te bespreek. Sleep ’n bespreking om dit te skuif, of sy rand om dit langer te maak.',
+      pl_shoot_days: '{n} skietdae', pl_people_count: '{n} mense', pl_unavailable: 'Onbeskikbaar', pl_no_match: 'Niemand pas by daardie soektog nie.',
     },
   };
 
