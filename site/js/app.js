@@ -11,7 +11,7 @@
     { group: 'group_shoot', items: [['schedule', '☰'], ['callsheets', '✉']] },
     { group: 'group_manage', items: [['budget', 'R'], ['contacts', '☺']] },
   ];
-  const BUILT = { script: () => ScriptEditor, breakdown: () => Breakdown, shots: () => ShotList, storyboard: () => Storyboard };
+  const BUILT = { script: () => ScriptEditor, breakdown: () => Breakdown, shots: () => ShotList, storyboard: () => Storyboard, schedule: () => Schedule, callsheets: () => CallSheets };
   let user = null;
   let current = null; // mounted module (has destroy/relabel)
 
@@ -75,6 +75,14 @@
         const out = h('button', '', t('sign_out'));
         out.onclick = async () => { try { await Store.logout(); } catch (e) { /* ignore */ } user = null; location.hash = '#/'; route(); };
         m.appendChild(out);
+        const pv = h('a', 'menu-link', t('privacy')); pv.href = 'privacy.html'; m.appendChild(pv);
+        const del = h('button', 'danger-text', t('delete_account'));
+        del.onclick = () => {
+          const f = h('div', 'form'); f.appendChild(h('p', '', t('delete_account_body')));
+          const pw = h('input'); pw.type = 'password'; pw.autocomplete = 'current-password'; pw.placeholder = t('password'); f.appendChild(pw);
+          dialog(t('delete_account'), f, t('delete'), async () => { await Store.deleteAccount(pw.value); user = null; location.hash = '#/'; route(); }, true);
+        };
+        m.appendChild(del);
       }
       btn.onclick = (e) => { e.stopPropagation(); m.hidden = !m.hidden; };
       document.addEventListener('click', () => { m.hidden = true; });
@@ -113,6 +121,10 @@
     const a = h('a', '', mode === 'register' ? t('sign_in') : t('create_account')); a.href = '#';
     a.onclick = (e) => { e.preventDefault(); authView(mode === 'register' ? 'login' : 'register'); };
     sw.appendChild(a); card.appendChild(sw);
+    // Who makes this, and links to the home page and privacy notice (also helps browsers see it isn't a fake login page)
+    const foot = h('div', 'auth-foot');
+    foot.innerHTML = `<span>${t('made_by')} <a href="https://fischbowlpro.com" target="_blank" rel="noopener">Fischbowl Productions</a></span><span><a href="index.html">${t('home')}</a> · <a href="privacy.html">${t('privacy')}</a></span>`;
+    card.appendChild(foot);
     const top = h('div', 'auth-lang'); top.appendChild(langSwitch());
     page.append(top, card);
     view.appendChild(page);

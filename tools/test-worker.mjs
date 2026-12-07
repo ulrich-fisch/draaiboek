@@ -98,5 +98,17 @@ await post('/api/logout', {}, A);
 t('session dead after logout', (await call('/api/me', {}, A)).status === 401);
 t('other user still signed in', (await call('/api/me', {}, B)).status === 200);
 
+// Account deletion
+r = await post('/api/projects', { title: 'B film' }, B); const PB = (await r.json()).project;
+await post(`/api/projects/${PB.id}/docs/script`, { data: { elements: [] }, version: 0 }, B);
+await img(`/api/projects/${PB.id}/files`, 'image/jpeg', new Uint8Array([1, 2, 3]), B);
+t('delete account needs right password', (await post('/api/me/delete', { password: 'nope' }, B)).status === 401);
+t('delete account', (await post('/api/me/delete', { password: 'password-b' }, B)).status === 200);
+t('deleted user signed out', (await call('/api/me', {}, B)).status === 401);
+t('deleted user cannot log in', (await post('/api/login', { email: 'b@b.co', password: 'password-b' })).status === 401);
+t('deleted user data gone', !sql.prepare('SELECT 1 FROM projects WHERE id = ?').get(PB.id) && !sql.prepare('SELECT 1 FROM docs WHERE project_id = ?').get(PB.id));
+t('deleted user images gone', [...store.keys()].filter((k) => k.startsWith(`p${PB.id}/`)).length === 0);
+t('email can be reused after deletion', (await post('/api/register', { email: 'b@b.co', password: 'password-c' })).status === 200);
+
 console.log(fails ? `\n${fails} FAILED` : '\nAll tests passed');
 process.exit(fails ? 1 : 0);

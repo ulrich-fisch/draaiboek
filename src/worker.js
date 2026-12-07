@@ -220,6 +220,24 @@ async function api(request, env, url) {
   const u = await getUser(request, db);
   if (!u) return fail('signed_out', 401);
 
+  // POPIA: people may delete their account and everything in it (password required)
+  if (path === '/api/me/delete' && post) {
+    const row = await db.prepare('SELECT salt, hash FROM users WHERE id = ?').bind(u.id).first();
+    const { hash } = await hashPassword(String(body.password || ''), row.salt);
+    if (!safeEqual(hash, row.hash)) return fail('wrong_password', 401);
+    const ids = (await db.prepare('SELECT id FROM projects WHERE user_id = ?').bind(u.id).all()).results.map((r) => r.id);
+    for (const id of ids) {
+      await db.prepare('DELETE FROM docs WHERE project_id = ?').bind(id).run();
+      try { await deleteProjectFiles(env, id); } catch (e) { /* keep going */ }
+    }
+    await db.batch([
+      db.prepare('DELETE FROM projects WHERE user_id = ?').bind(u.id),
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(u.id),
+      db.prepare('DELETE FROM users WHERE id = ?').bind(u.id),
+    ]);
+    return json({ ok: true }, 200, { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` });
+  }
+
   if (path === '/api/me/lang' && post) {
     await db.prepare('UPDATE users SET lang = ? WHERE id = ?').bind(body.lang === 'af' ? 'af' : 'en', u.id).run();
     return json({ ok: true });

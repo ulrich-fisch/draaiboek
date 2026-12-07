@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Draaiboek: privacy notice</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap">
+  <link rel="stylesheet" href="css/app.css">
+  <style>
+    .doc { max-width: 760px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 32px) 60px; }
+    .doc h1 { font-size: 32px; margin: 20px 0 6px; }
+    .doc h2 { font-size: 18px; margin: 28px 0 8px; color: var(--accent2); }
+    .doc p, .doc li { color: #cbd5e1; font-size: 15px; line-height: 1.65; }
+    .doc ul { padding-left: 20px; }
+    .land-nav { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; }
+  </style>
+</head>
+<body>
+  <div class="doc">
+    <nav class="land-nav">
+      <a class="brand" href="./"><img src="favicon.svg" alt="" width="30" height="30"><span>Draaiboek</span></a>
+      <div class="top-right"><div class="lang" id="lang"></div><a class="btn ghost" href="app.html" id="open"></a></div>
+    </nav>
+    <main id="body"></main>
+  </div>
+  <script src="js/i18n.js"></script>
+  <script>
+    (function () {
+      const C = {
+        en: { open: 'Open Draaiboek', html: `
+          <h1>Privacy notice</h1>
+          <p class="muted">Last updated: 7 December 2026</p>
+          <p>Draaiboek is made by Fischbowl Productions in South Africa. This notice explains what personal information we keep when you use Draaiboek, why, and what your rights are under the Protection of Personal Information Act (POPIA).</p>
+          <h2>What we collect</h2>
+          <ul>
+            <li><b>Your account:</b> your name, email address and password. Passwords are stored scrambled (hashed), so nobody, including us, can read them.</li>
+            <li><b>Your work:</b> the projects, scripts, breakdowns, shot lists, storyboards, schedules and call sheets you create, including any names, phone numbers and images you add to them.</li>
+            <li><b>Technical basics:</b> a sign-in cookie that keeps you logged in, and your language choice. We use no advertising or tracking cookies.</li>
+          </ul>
+          <h2>Why we use it</h2>
+          <p>Only to run Draaiboek for you: to sign you in, save your work and show it back to you. We do not sell your information or use your scripts for anything else.</p>
+          <h2>Where it is kept</h2>
+          <p>Draaiboek runs on Cloudflare, which stores data in secure data centres that may be outside South Africa. Your projects are private to your account.</p>
+          <h2>Other people in your projects</h2>
+          <p>If you add cast or crew details (for example on a call sheet), make sure those people are happy for you to keep and share that information.</p>
+          <h2>Your rights</h2>
+          <ul>
+            <li><b>See and take your data:</b> use “Download all my data” in the account menu.</li>
+            <li><b>Delete everything:</b> use “Delete my account” in the account menu. Your account, projects and images are removed straight away.</li>
+            <li><b>Correct it:</b> you can edit your projects at any time.</li>
+            <li><b>Ask or complain:</b> contact us below. You may also complain to the Information Regulator of South Africa.</li>
+          </ul>
+          <h2>Contact</h2>
+          <p>Information officer: Ulrich Fischer, Fischbowl Productions · ulrich@fischbowlpro.com</p>` },
+        af: { open: 'Maak Draaiboek oop', html: `
+          <h1>Privaatheidskennisgewing</h1>
+          <p class="muted">Laas bygewerk: 7 Desember 2026</p>
+          <p>Draaiboek word deur Fischbowl Productions in Suid-Afrika gemaak. Hierdie kennisgewing verduidelik watter persoonlike inligting ons hou wanneer jy Draaiboek gebruik, hoekom, en wat jou regte onder die Wet op die Beskerming van Persoonlike Inligting (POPIA) is.</p>
+          <h2>Wat ons versamel</h2>
+          <ul>
+            <li><b>Jou rekening:</b> jou naam, e-posadres en wagwoord. Wagwoorde word verhaspel (gehash) gestoor, sodat niemand, ook nie ons nie, dit kan lees nie.</li>
+            <li><b>Jou werk:</b> die projekte, draaiboeke, ontledings, skootlyste, storiebordprente, skedules en roepblaaie wat jy skep, insluitend name, telefoonnommers en prente wat jy byvoeg.</li>
+            <li><b>Tegniese basiese inligting:</b> ’n aanmeldkoekie wat jou ingeteken hou, en jou taalkeuse. Ons gebruik geen advertensie- of naspoorkoekies nie.</li>
+          </ul>
+          <h2>Hoekom ons dit gebruik</h2>
+          <p>Slegs om Draaiboek vir jou te laat werk: om jou aan te meld, jou werk te stoor en dit weer vir jou te wys. Ons verkoop nie jou inligting nie en gebruik nie jou draaiboeke vir enigiets anders nie.</p>
+          <h2>Waar dit gehou word</h2>
+          <p>Draaiboek loop op Cloudflare, wat data in veilige datasentrums stoor wat buite Suid-Afrika kan wees. Jou projekte is privaat tot jou rekening.</p>
+          <h2>Ander mense in jou projekte</h2>
+          <p>As jy besonderhede van spelers of span byvoeg (byvoorbeeld op ’n roepblad), maak seker dié mense is gemaklik dat jy daardie inligting hou en deel.</p>
+          <h2>Jou regte</h2>
+          <ul>
+            <li><b>Sien en neem jou data:</b> gebruik “Laai al my data af” in die rekeningkieslys.</li>
+            <li><b>Skrap alles:</b> gebruik “Skrap my rekening” in die rekeningkieslys. Jou rekening, projekte en prente word dadelik verwyder.</li>
+            <li><b>Korrigeer dit:</b> jy kan jou projekte enige tyd wysig.</li>
+            <li><b>Vra of kla:</b> kontak ons hieronder. Jy kan ook by die Inligtingsreguleerder van Suid-Afrika kla.</li>
+          </ul>
+          <h2>Kontak</h2>
+          <p>Inligtingsbeampte: Ulrich Fischer, Fischbowl Productions · ulrich@fischbowlpro.com</p>` },
+      };
+      function draw() {
+        const l = I18N.lang;
+        document.getElementById('body').innerHTML = C[l].html;
+        document.getElementById('open').textContent = C[l].open;
+        document.title = l === 'af' ? 'Draaiboek: privaatheid' : 'Draaiboek: privacy notice';
+        const sw = document.getElementById('lang'); sw.innerHTML = '';
+        ['en', 'af'].forEach((x) => { const b = document.createElement('button'); b.textContent = x.toUpperCase(); if (x === l) b.className = 'on'; b.onclick = () => { I18N.setLang(x); draw(); }; sw.appendChild(b); });
+      }
+      draw();
+    })();
+  </script>
+</body>
+</html>
