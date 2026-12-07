@@ -1,6 +1,7 @@
 // Tests the server against a local in-memory database. Run: node --experimental-sqlite tools/test-worker.mjs
 import { DatabaseSync } from 'node:sqlite';
 import worker from '../src/worker.js';
+import { md5, pfEncode } from '../src/payfast.js';
 const sql = new DatabaseSync(':memory:');
 const stmt = (q) => { let args = []; const o = {
   bind: (...a) => { args = a; return o; },
@@ -129,6 +130,68 @@ t('other user cannot email from this project', (await post(EM, { to: ['c1'] }, A
 for (let i = 0; i < 74; i++) await post(EM, { to: ['c1', 'c3'] }, B);
 t('daily email limit', (await post(EM, { to: ['c1', 'c3'] }, B)).status === 429);
 globalThis.fetch = realFetch; delete env.RESEND_API_KEY; delete env.MAIL_FROM;
+
+// ---- Phase 5: plans, team sharing, comments, PayFast ----
+r = await post('/api/register', { email: 'owner@fischbowl.co.za', name: 'Owner', password: 'password-o' }); const O = ck(r);
+let meO = await (await call('/api/me', {}, O)).json();
+t('new user is on free plan with 3-project limit', meO.plan === 'free' && meO.limits.projects === 3 && meO.payments === false);
+for (let i = 1; i <= 3; i++) await post('/api/projects', { title: 'Free ' + i }, O);
+t('4th project needs Pro (402)', (await post('/api/projects', { title: 'Free 4' }, O)).status === 402);
+const OP = (await (await call('/api/projects', {}, O)).json()).projects[0];
+t('sharing needs Pro', (await post(`/api/projects/${OP.id}/members`, { email: 'friend@x.co', role: 'editor' }, O)).status === 402);
+env.OWNER_EMAIL = 'owner@fischbowl.co.za';
+meO = await (await call('/api/me', {}, O)).json();
+t('OWNER_EMAIL is always Pro', meO.plan === 'pro' && meO.limits.projects === null);
+t('owner can now make more projects', (await post('/api/projects', { title: 'Free 4' }, O)).status === 200);
+t('invite editor (not registered yet)', (await post(`/api/projects/${OP.id}/members`, { email: 'Friend@X.co', role: 'editor' }, O)).status === 200);
+t('invite viewer', (await post(`/api/projects/${OP.id}/members`, { email: 'viewer@x.co', role: 'viewer' }, O)).status === 200);
+t('cannot invite yourself', (await post(`/api/projects/${OP.id}/members`, { email: 'owner@fischbowl.co.za' }, O)).status === 400);
+let mem = await (await call(`/api/projects/${OP.id}/members`, {}, O)).json();
+t('members listed, not joined yet', mem.members.length === 2 && mem.members.every((x) => !x.joined));
+r = await post('/api/register', { email: 'friend@x.co', name: 'Friend', password: 'password-f' }); const FR = ck(r);
+r = await post('/api/register', { email: 'viewer@x.co', name: 'Viewer', password: 'password-v' }); const V = ck(r);
+let fl = (await (await call('/api/projects', {}, FR)).json()).projects;
+t('invited editor sees the shared project after signing up', fl.length === 1 && fl[0].id === OP.id && fl[0].role === 'editor' && fl[0].owner_name === 'Owner');
+const OD = `/api/projects/${OP.id}/docs/script`;
+t('editor can save the script', (await post(OD, { data: { elements: [{ t: 'scene', x: 'INT. X', id: 's1' }] }, version: 0 }, FR)).status === 200);
+t('viewer can read the script', (await (await call(OD, {}, V)).json()).version === 1);
+t('viewer cannot save (403)', (await post(OD, { data: {}, version: 1 }, V)).status === 403);
+t('viewer cannot upload images', (await img(`/api/projects/${OP.id}/files`, 'image/jpeg', new Uint8Array([1]), V)).status === 403);
+t('editor cannot delete the project', (await post(`/api/projects/${OP.id}/delete`, {}, FR)).status === 403);
+t('editor cannot invite people', (await post(`/api/projects/${OP.id}/members`, { email: 'z@x.co' }, FR)).status === 403);
+t('outsider still has no access', (await call(OD, {}, A2)).status === 404);
+// Comments
+r = await post(`/api/projects/${OP.id}/comments`, { scene: 's1', text: 'Can we shoot this at night?' }, V);
+const cm = (await r.json()).comment; t('viewer can comment', r.status === 200 && cm.author === 'Viewer');
+t('empty comment refused', (await post(`/api/projects/${OP.id}/comments`, { text: '  ' }, FR)).status === 400);
+t('editor resolves a comment', (await post(`/api/projects/${OP.id}/comments/${cm.id}/resolve`, { resolved: true }, FR)).status === 200);
+let cl = (await (await call(`/api/projects/${OP.id}/comments`, {}, O)).json()).comments;
+t('comments listed with resolved flag', cl.length === 1 && cl[0].resolved === true && cl[0].mine === false);
+t('editor cannot delete someone else\'s comment', (await post(`/api/projects/${OP.id}/comments/${cm.id}/delete`, {}, FR)).status === 403);
+t('outsider cannot comment', (await post(`/api/projects/${OP.id}/comments`, { text: 'hi' }, A2)).status === 404);
+// Leave / remove
+t('viewer can leave', (await post(`/api/projects/${OP.id}/members/remove`, { email: 'viewer@x.co' }, V)).status === 200);
+t('after leaving no access', (await call(OD, {}, V)).status === 404);
+t('editor cannot remove others', (await post(`/api/projects/${OP.id}/members/remove`, { email: 'someone@x.co' }, FR)).status === 403);
+// PayFast
+t('checkout unavailable without keys', (await post('/api/billing/checkout', { plan: 'monthly' }, FR)).status === 503);
+Object.assign(env, { PAYFAST_MERCHANT_ID: '10000100', PAYFAST_MERCHANT_KEY: '46f0cd694581a', PAYFAST_PASSPHRASE: 'jt7NOE43FZPn', PAYFAST_MODE: 'sandbox' });
+r = await post('/api/billing/checkout', { plan: 'monthly' }, FR); const co = await r.json();
+t('checkout returns signed PayFast form', r.status === 200 && co.action.includes('sandbox.payfast.co.za') && co.fields.signature && co.fields.recurring_amount === '99.00' && co.fields.amount === '0.00');
+t('bad plan refused', (await post('/api/billing/checkout', { plan: 'gold' }, FR)).status === 400);
+const itn = (fields) => { const pairs = Object.entries(fields); const str = pairs.map(([k, v]) => `${k}=${pfEncode(v)}`).join('&'); return str + '&signature=' + md5(str + '&passphrase=' + pfEncode(env.PAYFAST_PASSPHRASE)); };
+const realF = globalThis.fetch; globalThis.fetch = async () => new Response('VALID');
+const itnCall = (bodyText) => worker.fetch(new Request('https://x.test/api/payfast-itn', { method: 'POST', body: bodyText, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }), env);
+t('forged ITN refused', (await itnCall('m_payment_id=' + co.fields.m_payment_id + '&payment_status=COMPLETE&signature=bad')).status === 400);
+t('wrong amount refused', (await itnCall(itn({ m_payment_id: co.fields.m_payment_id, payment_status: 'COMPLETE', amount_gross: '1.00', merchant_id: '10000100', token: 'tok1' }))).status === 400);
+r = await itnCall(itn({ m_payment_id: co.fields.m_payment_id, payment_status: 'COMPLETE', amount_gross: '0.00', merchant_id: '10000100', token: 'tok1' }));
+t('valid ITN activates Pro', r.status === 200 && (await (await call('/api/me', {}, FR)).json()).plan === 'pro');
+t('Pro user cannot check out again', (await post('/api/billing/checkout', { plan: 'annual' }, FR)).status === 400);
+globalThis.fetch = async () => new Response('', { status: 200 });
+t('cancel subscription', (await post('/api/billing/cancel', {}, FR)).status === 200 && (await (await call('/api/me', {}, FR)).json()).plan === 'free');
+globalThis.fetch = realF;
+['PAYFAST_MERCHANT_ID', 'PAYFAST_MERCHANT_KEY', 'PAYFAST_PASSPHRASE', 'PAYFAST_MODE', 'OWNER_EMAIL'].forEach((k) => delete env[k]);
+t('project delete removes members + comments', (await post(`/api/projects/${OP.id}/delete`, {}, O)).status === 200 && !sql.prepare('SELECT 1 FROM members WHERE project_id = ?').get(OP.id) && !sql.prepare('SELECT 1 FROM comments WHERE project_id = ?').get(OP.id));
 
 // Account deletion
 r = await post('/api/projects', { title: 'B film' }, B); const PB = (await r.json()).project;

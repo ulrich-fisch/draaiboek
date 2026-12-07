@@ -108,6 +108,7 @@
     }
 
     function offerTag(sc, paper) {
+      if (window.App && App.readOnly) return;
       const s = getSelection();
       const text = s.toString().replace(/\s+/g, ' ').trim();
       if (!text || text.length > 80 || !s.rangeCount || !paper.contains(s.anchorNode)) { menu.hidden = true; return; }

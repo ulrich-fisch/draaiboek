@@ -94,7 +94,7 @@
 
     function strip(sc, day) {
       const el = h('div', 'strip ' + Production.stripClass(sc));
-      el.draggable = true; el.dataset.key = sc.id;
+      el.draggable = !App.readOnly; el.dataset.key = sc.id;
       el.ondragstart = (e) => { e.dataTransfer.setData('text/plain', sc.id); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); };
       el.ondragend = () => el.classList.remove('dragging');
       const ids = ctx.castIds(sc);

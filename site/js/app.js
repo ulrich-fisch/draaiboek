@@ -13,6 +13,7 @@
   ];
   const BUILT = { script: () => ScriptEditor, breakdown: () => Breakdown, shots: () => ShotList, storyboard: () => Storyboard, schedule: () => Schedule, callsheets: () => CallSheets, budget: () => Budget, contacts: () => Contacts };
   let user = null;
+  let currentProject = null;
   let current = null; // mounted module (has destroy/relabel)
 
   const errText = (e) => { const k = 'err_' + (e && e.code); const s = t(k); return s === k ? t('err_generic') : s; };
@@ -39,6 +40,7 @@
     };
     const first = box.querySelector('input, textarea, select'); if (first) setTimeout(() => first.focus(), 30);
     box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') ok.click(); });
+    close.el = box;
     return close;
   }
 
@@ -68,6 +70,13 @@
       btn.title = user.name;
       const m = h('div', 'menu right'); m.hidden = true;
       m.append(h('div', 'menu-head', user.name + (user.email ? ' · ' + user.email : '')));
+      if (!user.local) {
+        const pl = h('button', 'menu-plan');
+        pl.append(h('span', '', t('plan') + ': '), h('b', user.plan === 'pro' ? 'pro' : '', user.plan === 'pro' ? t('plan_pro') : t('plan_free')));
+        if (user.plan !== 'pro') pl.append(h('span', 'up', ' · ' + t('upgrade')));
+        pl.onclick = () => plansDialog();
+        m.appendChild(pl);
+      }
       const ex = h('button', '', t('export_data'));
       ex.onclick = async () => { const d = await Store.exportAll(); const a = h('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' })); a.download = 'draaiboek-data.json'; a.click(); };
       m.appendChild(ex);
@@ -92,6 +101,110 @@
     return bar;
   }
 
+  // ---------- Plans (Free / Pro through PayFast) ----------
+  function plansDialog(reason) {
+    const box = h('div', 'plans');
+    if (reason) box.appendChild(h('p', 'note', reason));
+    const pro = user.plan === 'pro';
+    const card = (name, list, current, extra) => {
+      const c = h('div', 'plan-card' + (current ? ' current' : ''));
+      c.appendChild(h('h3', '', name));
+      if (current) c.appendChild(h('span', 'plan-tag', t('plan_current')));
+      const ul = h('ul'); list.split('|').forEach((x) => ul.appendChild(h('li', '', x))); c.appendChild(ul);
+      if (extra) c.appendChild(extra);
+      return c;
+    };
+    const buy = h('div', 'plan-buy');
+    const prices = user.prices || {};
+    if (!pro) {
+      [['monthly', 'plan_monthly'], ['annual', 'plan_annual']].forEach(([k, label]) => {
+        const pr = prices[k]; if (!pr) return;
+        const b = h('button', 'btn' + (k === 'annual' ? ' ghost' : ''), t(label, { a: Math.round(Number(pr.amount)) }));
+        if (pr.trial_days) b.title = t('plan_trial', { n: pr.trial_days });
+        b.disabled = !user.payments;
+        b.onclick = async () => {
+          b.disabled = true;
+          try {
+            const r = await Store.checkout(k);
+            // Send the browser to PayFast with the signed form the server prepared
+            const f = h('form'); f.method = 'POST'; f.action = r.action;
+            Object.entries(r.fields).forEach(([n, v]) => { const i = h('input'); i.type = 'hidden'; i.name = n; i.value = v; f.appendChild(i); });
+            document.body.appendChild(f); f.submit();
+          } catch (e) { Production.toast(errText(e)); b.disabled = false; }
+        };
+        buy.appendChild(b);
+        if (pr.trial_days) buy.appendChild(h('small', 'muted', t('plan_trial', { n: pr.trial_days })));
+      });
+      buy.appendChild(h('small', 'muted', user.payments ? t('plan_pay_with') : t('plan_soon')));
+    } else if (user.paid) {
+      const c = h('button', 'btn ghost small danger-text', t('plan_cancel'));
+      c.onclick = () => dialog(t('plan_cancel'), h('p', '', t('plan_cancel_confirm')), t('plan_cancel'), async () => { await Store.cancelPlan(); user = await Store.start(); Production.toast(t('plan_cancelled')); route(); }, true);
+      buy.appendChild(c);
+    } else buy.appendChild(h('small', 'muted', t('plan_owner')));
+    const grid = h('div', 'plan-grid');
+    grid.append(card(t('plan_free'), t('plan_free_list'), !pro), card(t('plan_pro'), t('plan_pro_list'), pro, buy));
+    box.appendChild(grid);
+    const close = dialog(t('plan_title'), box, t('back'), () => {});
+    close.el.classList.add('wide');
+    close.el.querySelector('.modal-actions .btn.ghost').hidden = true;
+    return close;
+  }
+
+  // ---------- Share a project with the team ----------
+  function shareDialog(project) {
+    const box = h('div', 'share');
+    const list = h('div', 'share-list');
+    box.appendChild(list);
+    const owner = project.role === 'owner';
+    async function load() {
+      list.innerHTML = '';
+      let r;
+      try { r = await Store.members(project.id); } catch (e) { list.appendChild(h('p', 'error', errText(e))); return; }
+      const row = (who, sub, right) => { const d = h('div', 'share-row'); const l = h('div'); l.append(h('b', '', who), h('small', 'muted', sub)); d.append(l, right || h('span')); return d; };
+      list.appendChild(row(r.owner.name || r.owner.email, r.owner.email, h('span', 'muted small', t('share_owner'))));
+      r.members.forEach((m) => {
+        let right;
+        if (owner) {
+          right = h('div', 'share-ctl');
+          const sel = h('select'); [['editor', 'role_editor'], ['viewer', 'role_viewer']].forEach(([v, k]) => { const o = h('option', '', t(k)); o.value = v; sel.appendChild(o); }); sel.value = m.role;
+          sel.onchange = async () => { try { await Store.addMember(project.id, m.email, sel.value); } catch (e) { Production.toast(errText(e)); } };
+          const x = h('button', 'icon', '✕'); x.title = t('remove');
+          x.onclick = async () => { try { await Store.removeMember(project.id, m.email); load(); } catch (e) { Production.toast(errText(e)); } };
+          right.append(sel, x);
+        } else right = h('span', 'muted small', t(m.role === 'viewer' ? 'role_viewer' : 'role_editor'));
+        list.appendChild(row(m.name || m.email, m.joined ? m.email : t('share_pending'), right));
+      });
+    }
+    if (owner) {
+      const add = h('div', 'share-add');
+      const em = h('input'); em.type = 'email'; em.placeholder = t('share_email_ph');
+      const role = h('select'); [['editor', 'role_editor'], ['viewer', 'role_viewer']].forEach(([v, k]) => { const o = h('option', '', t(k)); o.value = v; role.appendChild(o); });
+      const go = h('button', 'btn', t('share_invite'));
+      go.onclick = async () => {
+        if (!em.value.trim()) return;
+        go.disabled = true;
+        try {
+          const r = await Store.addMember(project.id, em.value.trim(), role.value);
+          Production.toast(r.emailed ? t('share_emailed') : t('share_not_emailed', { e: em.value.trim() }));
+          em.value = ''; load();
+        } catch (e) {
+          if (e.code === 'pro_required') { closeShare(); plansDialog(t('err_pro_required')); } else Production.toast(errText(e));
+        }
+        go.disabled = false;
+      };
+      em.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); go.click(); } };
+      add.append(em, role, go);
+      box.append(add, h('p', 'muted small', t('share_hint')));
+    } else {
+      const leave = h('button', 'btn ghost small danger-text', t('share_leave'));
+      leave.onclick = () => { closeShare(); dialog(t('share_leave'), h('p', '', t('share_leave_confirm', { t: project.title })), t('share_leave'), async () => { await Store.removeMember(project.id, user.email); location.hash = '#/'; }, true); };
+      box.appendChild(leave);
+    }
+    const closeShare = dialog(t('share_title', { t: project.title }), box, t('back'), () => {});
+    closeShare.el.querySelector('.modal-actions .btn.ghost').hidden = true;
+    load();
+  }
+
   // ---------- Sign in / create account ----------
   function authView(mode) {
     view.innerHTML = '';
@@ -111,6 +224,11 @@
       try {
         if (mode === 'register') await Store.register({ ...data, lang: I18N.lang }); else await Store.login(data);
         user = await Store.start();
+    const q = new URLSearchParams(location.search);
+    if (q.get('payment')) {
+      setTimeout(() => Production.toast(t(q.get('payment') === 'return' ? 'pay_return' : 'pay_cancelled')), 600);
+      history.replaceState(null, '', location.pathname + location.hash);
+    }
         if (user && user.lang && user.lang !== I18N.lang) I18N.setLang(user.lang);
         route();
       } catch (err) { const p = f.querySelector('.error'); p.textContent = errText(err); p.hidden = false; b.disabled = false; }
@@ -144,10 +262,14 @@
   }
   function newProject() {
     const { f, read } = projectForm();
-    dialog(t('new_project'), f, t('create'), async () => { const p = await Store.createProject(read()); location.hash = `#/p/${p.id}/script`; });
+    dialog(t('new_project'), f, t('create'), async () => {
+      try { const p = await Store.createProject(read()); location.hash = `#/p/${p.id}/script`; }
+      catch (e) { if (e.code === 'pro_required') { setTimeout(() => plansDialog(t('plan_limit')), 0); return; } throw e; }
+    });
   }
 
   async function dashboard() {
+    App.readOnly = false;
     view.innerHTML = '';
     view.appendChild(topbar([{ text: t('my_projects') }]));
     const main = h('main', 'dash');
@@ -177,6 +299,7 @@
     projects.forEach((p) => {
       const card = h('a', 'card'); card.href = `#/p/${p.id}/script`;
       card.append(h('div', 'card-kind', t('kind_' + p.kind)), h('h3', '', p.title));
+      if (p.role && p.role !== 'owner') card.append(h('div', 'card-shared', `${t('shared_by', { n: p.owner_name || '?' })} · ${t(p.role === 'viewer' ? 'role_viewer' : 'role_editor')}`));
       if (p.logline) card.append(h('p', 'card-log', p.logline));
       const meta = [];
       if (p.pages) meta.push(p.pages === 1 ? t('page1') : t('pages', { n: Fountain.fmtPages(p.pages) }));
@@ -188,7 +311,8 @@
       edit.onclick = (e) => { e.preventDefault(); const { f, read } = projectForm(p); dialog(t('rename'), f, t('save'), async () => { await Store.updateProject(p.id, read()); dashboard(); }); };
       const del = h('button', 'icon', '🗑'); del.title = t('delete');
       del.onclick = (e) => { e.preventDefault(); dialog(t('delete'), h('p', '', t('confirm_delete', { t: p.title })), t('delete'), async () => { await Store.deleteProject(p.id); dashboard(); }, true); };
-      more.append(edit, del); card.appendChild(more);
+      if (p.role === 'owner' || !p.role) more.append(edit, del); else if (p.role === 'editor') more.append(edit);
+      card.appendChild(more);
       grid.appendChild(card);
     });
   }
@@ -197,9 +321,17 @@
   async function workspace(id, mod) {
     let project;
     try { project = await Store.project(id); } catch (e) { location.hash = '#/'; return; }
+    currentProject = project;
     view.innerHTML = '';
     view.appendChild(topbar([{ text: t('all_projects'), href: '#/' }, { text: project.title }]));
-    const ws = h('div', 'ws');
+    if (!user.local) {
+      const sh = h('button', 'btn ghost small share-btn', project.role === 'owner' ? '👥 ' + t('share') : `👥 ${t(project.role === 'viewer' ? 'role_viewer' : 'role_editor')}`);
+      sh.onclick = () => shareDialog(project);
+      view.querySelector('.top-right').prepend(sh);
+    }
+    App.readOnly = project.role === 'viewer';
+    const ws = h('div', 'ws' + (App.readOnly ? ' ro' : ''));
+    if (App.readOnly) view.appendChild(h('div', 'ro-banner', t('view_only')));
     const rail = h('nav', 'rail');
     MODULES.forEach((g) => {
       rail.appendChild(h('div', 'rail-group', t(g.group)));
@@ -213,7 +345,7 @@
     const pane = h('section', 'pane');
     ws.append(rail, pane);
     view.appendChild(ws);
-    if (BUILT[mod]) current = BUILT[mod]().mount(pane, { projectId: id, project });
+    if (BUILT[mod]) current = BUILT[mod]().mount(pane, { projectId: id, project, readOnly: App.readOnly });
     else soonPanel(pane, mod);
   }
 
@@ -224,6 +356,7 @@
   }
 
   function planner() {
+    App.readOnly = false;
     view.innerHTML = '';
     view.appendChild(topbar([{ text: t('all_projects'), href: '#/' }, { text: t('nav_bookings') }]));
     const pane = h('main', 'pane solo');
@@ -235,7 +368,10 @@
   async function route(keep) {
     if (current) {
       if (keep && current.relabel && (/#\/p\/\d+\/[a-z]+/.test(location.hash) || location.hash === '#/planner')) { // language switch: keep the module open, just relabel
+        const shareBtn = document.querySelector('.share-btn');
         document.querySelectorAll('.topbar').forEach((b) => b.replaceWith(topbarFor()));
+        if (shareBtn) { shareBtn.textContent = shareBtn.textContent.startsWith('👥 ') && currentProject ? (currentProject.role === 'owner' ? '👥 ' + t('share') : '👥 ' + t(currentProject.role === 'viewer' ? 'role_viewer' : 'role_editor')) : shareBtn.textContent; document.querySelector('.top-right').prepend(shareBtn); }
+        const rb = document.querySelector('.ro-banner'); if (rb) rb.textContent = t('view_only');
         document.querySelectorAll('.rail-item .ri-text').forEach((s) => { const k = s.parentElement.getAttribute('href').split('/').pop(); s.textContent = t('mod_' + k); });
         document.querySelectorAll('.rail-group').forEach((g, i) => { g.textContent = t(MODULES[i].group); });
         document.querySelectorAll('.rail-item .badge').forEach((b) => { b.textContent = t('soon_badge'); });
@@ -261,7 +397,7 @@
   }
 
   window.addEventListener('hashchange', () => route());
-  window.App = { dialog };
+  window.App = { dialog, readOnly: false, plansDialog: (r) => plansDialog(r) };
 
   (async () => {
     view.innerHTML = `<div class="boot"><img src="favicon.svg" width="48" height="48" alt=""><p>${t('loading')}</p></div>`;
