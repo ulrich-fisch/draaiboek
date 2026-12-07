@@ -9,7 +9,11 @@ const stmt = (q) => { let args = []; const o = {
   all: async () => ({ results: sql.prepare(q).all(...args) }),
   _exec: () => /^\s*(SELECT|PRAGMA)/i.test(q) ? { results: sql.prepare(q).all(...args) } : (sql.prepare(q).run(...args), { results: [] }) }; return o; };
 const DB = { prepare: stmt, batch: async (list) => list.map((s) => s._exec()) };
-const env = { DB, ASSETS: { fetch: async (req) => new Response('PAGE ' + new URL(req.url).pathname) } };
+const store = new Map();
+const FILES = { put: async (k, v, o) => { store.set(k, { body: new Uint8Array(v), httpMetadata: o.httpMetadata }); },
+  get: async (k) => store.get(k) || null, delete: async (k) => { [].concat(k).forEach((x) => store.delete(x)); },
+  list: async ({ prefix }) => ({ objects: [...store.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }) };
+const env = { DB, FILES, ASSETS: { fetch: async (req) => new Response('PAGE ' + new URL(req.url).pathname) } };
 const call = (path, opts = {}, cookie) => worker.fetch(new Request('https://x.test' + path, {
   ...opts, headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}), ...(opts.headers || {}) } }), env);
 const post = (path, body, cookie) => call(path, { method: 'POST', body: JSON.stringify(body) }, cookie);
@@ -68,11 +72,28 @@ t('script stats on project card', card.pages === 1.5 && card.scenes === 1);
 t('unknown doc kind 404', (await call(`/api/projects/${P.id}/docs/hackme`, {}, A)).status === 404);
 t('huge doc refused', (await post(D, { data: 'x'.repeat(2_100_000), version: 3 }, A)).status === 413);
 
+// Images
+const img = (path, type, bytes, cookie) => call(path, { method: 'POST', body: bytes, headers: { 'Content-Type': type } }, cookie);
+const F = `/api/projects/${P.id}/files`;
+r = await img(F, 'image/jpeg', new Uint8Array([255, 216, 255, 1, 2, 3]), A);
+const name = (await r.json()).name; t('upload image', r.status === 200 && /^[a-f0-9]+\.jpg$/.test(name));
+t('non-image refused', (await img(F, 'text/html', new Uint8Array([60, 104]), A)).status === 415);
+t('huge image refused', (await img(F, 'image/png', new Uint8Array(5_100_000), A)).status === 413);
+r = await call(`${F}/${name}`, {}, A); t('view own image', r.status === 200 && r.headers.get('Content-Type') === 'image/jpeg' && (await r.arrayBuffer()).byteLength === 6);
+t('B cannot view A image', (await call(`${F}/${name}`, {}, B)).status === 404);
+t('B cannot upload to A project', (await img(F, 'image/jpeg', new Uint8Array([1]), B)).status === 404);
+t('anon cannot view image', (await call(`${F}/${name}`)).status === 401);
+t('path tricks refused', (await call(`${F}/..%2F..%2Fsecret.jpg`, {}, A)).status === 404);
+await img(F, 'image/png', new Uint8Array([1, 2]), A);
+t('two images stored', [...store.keys()].filter((k) => k.startsWith(`p${P.id}/`)).length === 2);
+t('delete image', (await post(`${F}/${name}/delete`, {}, A)).status === 200 && (await call(`${F}/${name}`, {}, A)).status === 404);
+
 // Export, delete, logout
 const ex = await (await call('/api/export', {}, A)).json();
 t('export includes docs', ex.projects.some((p) => p.docs.script));
 t('delete project', (await post(`/api/projects/${P.id}/delete`, {}, A)).status === 200);
 t('deleted doc gone', (await call(D, {}, A)).status === 404);
+t('project images removed with project', [...store.keys()].filter((k) => k.startsWith(`p${P.id}/`)).length === 0);
 await post('/api/logout', {}, A);
 t('session dead after logout', (await call('/api/me', {}, A)).status === 401);
 t('other user still signed in', (await call('/api/me', {}, B)).status === 200);

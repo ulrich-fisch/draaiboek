@@ -125,5 +125,34 @@
     return whole && frac ? whole + ' ' + frac : whole ? String(whole) : frac || '0';
   }
 
-  window.Fountain = { parse, exportText, stats, fmtPages, SCENE_RE };
+  // Scene list for the planning modules: heading parts, length in eighths, who speaks
+  const TIME_RE = /\s+[-–—]\s+([^-–—]+)$/;
+  function scenes(doc) {
+    const out = [];
+    let cur = null, first = true;
+    for (const el of doc.elements || []) {
+      const x = String(el.x || '');
+      if (el.t === 'scene') {
+        const heading = x.trim().toUpperCase();
+        const ie = (heading.match(SCENE_RE) || [''])[0].replace(/[.\s]+$/, '');
+        const tm = heading.match(TIME_RE);
+        const place = heading.replace(SCENE_RE, '').replace(TIME_RE, '').replace(/^[.\s]+/, '').trim();
+        cur = { id: el.id || null, num: out.length + 1, heading, ie, place, time: tm ? tm[1].trim() : '', lines: 0, chars: [], els: [] };
+        out.push(cur); first = true;
+      }
+      if (!cur) continue;
+      if (el.t !== 'scene') cur.els.push(el);
+      if (el.t === 'character') {
+        const n = x.replace(/\(.*?\)/g, '').replace(/\s*\^$/, '').trim().toUpperCase();
+        if (n && !cur.chars.includes(n)) cur.chars.push(n);
+      }
+      const w = WIDTH[el.t] || 61;
+      cur.lines += x.split('\n').reduce((a, part) => a + Math.max(1, Math.ceil(part.length / w)), 0) + (first ? 0 : GAP[el.t] || 0);
+      first = false;
+    }
+    out.forEach((sc) => { sc.eighths = Math.max(1, Math.round((sc.lines / 55) * 8)); sc.pages = sc.eighths / 8; });
+    return out;
+  }
+
+  window.Fountain = { parse, exportText, stats, scenes, fmtPages, SCENE_RE };
 })();

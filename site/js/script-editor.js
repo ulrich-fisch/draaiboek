@@ -86,6 +86,7 @@
     function renderBlock(div, el) {
       div.className = 'el el-' + el.t;
       div.dataset.t = el.t;
+      if (el.id) div.dataset.id = el.id; else delete div.dataset.id;
       div.textContent = el.x;
       if (!el.x || el.x.endsWith('\n')) div.appendChild(document.createElement('br'));
     }
@@ -167,7 +168,16 @@
     }
 
     // ---------- Model sync ----------
-    function readBlock(div) { return { t: div.dataset.t || 'action', x: div.textContent.replace(/ /g, ' ') }; }
+    function readBlock(div) { const el = { t: div.dataset.t || 'action', x: div.textContent.replace(/\u00a0/g, ' ') }; if (div.dataset.id) el.id = div.dataset.id; return el; }
+    // Every scene keeps a permanent id so breakdowns and shots stay attached to it when scenes move
+    function ensureIds() {
+      const seen = new Set();
+      doc.elements.forEach((el, i) => {
+        if (el.t !== 'scene') return;
+        if (!el.id || seen.has(el.id)) { el.id = Production.newId(); const b = blocks()[i]; if (b) b.dataset.id = el.id; }
+        seen.add(el.id);
+      });
+    }
     // Fix anything the browser slipped in: stray text, spans, extra elements
     function sanitize() {
       let fixed = false;
@@ -462,6 +472,7 @@
       clearTimeout(retryTimer);
       saving = true; dirty = false;
       setStatus('saving');
+      ensureIds();
       const st = Fountain.stats(doc);
       try {
         const r = await Store.saveDoc(projectId, 'script', doc, version, { pages: st.pages, scenes: st.scenes }, force === true);
@@ -595,7 +606,7 @@
     function normalize(d) {
       const base = blankDoc();
       if (!d || typeof d !== 'object') return base;
-      const els = Array.isArray(d.elements) ? d.elements.filter((e) => e && ORDER.includes(e.t)).map((e) => ({ t: e.t, x: String(e.x || '') })) : [];
+      const els = Array.isArray(d.elements) ? d.elements.filter((e) => e && ORDER.includes(e.t)).map((e) => (e.id ? { t: e.t, x: String(e.x || ''), id: String(e.id) } : { t: e.t, x: String(e.x || '') })) : [];
       return { titlePage: { ...base.titlePage, ...(d.titlePage || {}) }, elements: els.length ? els : base.elements, settings: { ...base.settings, ...(d.settings || {}) } };
     }
     (async () => {
@@ -618,7 +629,7 @@
 
     return {
       relabel() { fillTypeSelect(); I18N.apply(root); setStatus(lastStatus[0], lastStatus[1]); refresh(); onSel(); },
-      async flush() { if (dirty) await save(); },
+      async flush() { clearTimeout(saveTimer); while (saving) await new Promise((r) => setTimeout(r, 50)); if (dirty) await save(); },
       destroy() {
         if (dirty) save();
         window.removeEventListener('resize', onResize);

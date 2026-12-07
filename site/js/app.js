@@ -11,6 +11,7 @@
     { group: 'group_shoot', items: [['schedule', '☰'], ['callsheets', '✉']] },
     { group: 'group_manage', items: [['budget', 'R'], ['contacts', '☺']] },
   ];
+  const BUILT = { script: () => ScriptEditor, breakdown: () => Breakdown, shots: () => ShotList, storyboard: () => Storyboard };
   let user = null;
   let current = null; // mounted module (has destroy/relabel)
 
@@ -193,14 +194,14 @@
       g.items.forEach(([k, icon]) => {
         const a = h('a', 'rail-item' + (k === mod ? ' on' : '')); a.href = `#/p/${id}/${k}`;
         a.append(h('span', 'ri-icon', icon), h('span', 'ri-text', t('mod_' + k)));
-        if (k !== 'script') a.append(h('span', 'badge', t('soon_badge')));
+        if (!BUILT[k]) a.append(h('span', 'badge', t('soon_badge')));
         rail.appendChild(a);
       });
     });
     const pane = h('section', 'pane');
     ws.append(rail, pane);
     view.appendChild(ws);
-    if (mod === 'script') current = ScriptEditor.mount(pane, { projectId: id, project });
+    if (BUILT[mod]) current = BUILT[mod]().mount(pane, { projectId: id, project });
     else soonPanel(pane, mod);
   }
 
@@ -221,7 +222,7 @@
   // ---------- Router ----------
   async function route(keep) {
     if (current) {
-      if (keep && current.relabel && /#\/p\/\d+\/script/.test(location.hash)) { // language switch: keep the editor, just relabel
+      if (keep && current.relabel && /#\/p\/\d+\/[a-z]+/.test(location.hash)) { // language switch: keep the module open, just relabel
         document.querySelectorAll('.topbar').forEach((b) => b.replaceWith(topbarFor()));
         document.querySelectorAll('.rail-item .ri-text').forEach((s) => { const k = s.parentElement.getAttribute('href').split('/').pop(); s.textContent = t('mod_' + k); });
         document.querySelectorAll('.rail-group').forEach((g, i) => { g.textContent = t(MODULES[i].group); });
@@ -229,7 +230,9 @@
         current.relabel();
         return;
       }
-      current.destroy(); current = null;
+      const leaving = current; current = null;
+      try { if (leaving.flush) await leaving.flush(); } catch (e) { /* keep going */ }
+      leaving.destroy();
     }
     if (!user) return authView('login');
     const m = location.hash.match(/^#\/p\/(\d+)\/([a-z]+)/);
