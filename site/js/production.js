@@ -31,8 +31,10 @@
   function docSaver(projectId, kind, statusEl, onConflict) {
     const s = { data: null, version: 0, dirty: false, saving: false, timer: null };
     const show = (key, cls) => { if (statusEl) { statusEl.textContent = t(key); statusEl.className = 'se-status ' + (cls || ''); } };
+    const loadFn = projectId == null ? () => Store.loadUserDoc(kind) : () => Store.loadDoc(projectId, kind);
+    const saveFn = projectId == null ? (d, v) => Store.saveUserDoc(kind, d, v) : (d, v) => Store.saveDoc(projectId, kind, d, v);
     s.load = async (blank) => {
-      const r = await Store.loadDoc(projectId, kind);
+      const r = await loadFn();
       s.data = Object.assign(blank(), r.data || {});
       s.version = r.version || 0;
       show(Store.mode === 'local' ? 'saved_local' : 'saved', 'ok');
@@ -44,7 +46,7 @@
       if (!s.dirty) return;
       s.saving = true; s.dirty = false; show('saving');
       try {
-        const r = await Store.saveDoc(projectId, kind, s.data, s.version);
+        const r = await saveFn(s.data, s.version);
         s.version = r.version;
         if (!s.dirty) show(Store.mode === 'local' ? 'saved_local' : 'saved', 'ok');
       } catch (e) {
@@ -132,5 +134,8 @@
   const addDays = (iso, n) => { if (!iso) return ''; const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
   const fmtDay = (iso) => { if (!iso) return ''; try { return new Date(iso + 'T12:00:00').toLocaleDateString(I18N.lang === 'af' ? 'af-ZA' : 'en-ZA', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); } catch (e) { return iso; } };
 
-  window.Production = { toast, loadPlanContext, stripClass, addDays, fmtDay, CATEGORIES, COLOR, newId, loadScenes, docSaver, printNode, shrinkImage, sceneLabel, pagesLabel, dayNight, h };
+  const money = (n) => { const v = Math.round(Number(n) || 0); return (v < 0 ? '-R ' : 'R ') + Math.abs(v).toLocaleString('en-ZA').replace(/[,\u00a0]/g, ' '); };
+  const errText = (e) => { const k = 'err_' + ((e && e.code) || 'generic'); const x = t(k); return x === k ? t('err_generic') : x; };
+
+  window.Production = { toast, money, errText, loadPlanContext, stripClass, addDays, fmtDay, CATEGORIES, COLOR, newId, loadScenes, docSaver, printNode, shrinkImage, sceneLabel, pagesLabel, dayNight, h };
 })();

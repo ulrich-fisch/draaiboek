@@ -8,7 +8,9 @@ Working title "Draaiboek" (Afrikaans for screenplay); the name may still change.
 - D1 database `draaiboek-db` (binding `DB`). Tables: users, sessions, attempts, projects, docs, settings.
 - R2 bucket `draaiboek-files` (binding `FILES`) for storyboard images, keys `p<projectId>/<random>.jpg`, served only to the project owner.
 - Scene elements in the script carry a permanent `id`; breakdown and shots point at scenes by that id.
-- Shot list and storyboard share the `shots` document.
+- Shot list and storyboard share the `shots` document. Cast & crew is the `contacts` document (people[]).
+- Per-user documents live in table `user_docs` (`/api/me/docs/<kind>`, kinds: planner). `/api/planner` returns every project's script/breakdown/schedule/contacts.
+- Email (`/api/projects/:id/email`): optional secrets MAIL_FROM + RESEND_API_KEY, or a `send_email` binding named EMAIL. Only emails people in that project's contacts.
 - Each project module stores ONE JSON document in `docs` (kind = script | breakdown | shots | storyboard | schedule | callsheets | budget | contacts), with optimistic version locking.
 - Code and API names are English. All UI text lives in `site/js/i18n.js` in English AND Afrikaans: add every key in both. Keep the humour light and tasteful.
 - With no server (preview link / opened from disk) `site/js/store.js` switches to local mode and keeps data in the browser.
