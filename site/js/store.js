@@ -1,0 +1,96 @@
+// Draaiboek: talks to the server. When there is no server (a preview link, or opening the
+// files directly), it switches to "local mode" and keeps everything in this browser instead.
+(function () {
+  let mode = 'server';
+  let mem = null; // in-memory copy for local mode
+
+  // ---- local mode helpers ----
+  const KEY = 'draaiboek_local_v1';
+  function load() {
+    if (mem) return mem;
+    try { mem = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { mem = null; }
+    if (!mem) mem = { nextId: 1, projects: [], docs: {} };
+    return mem;
+  }
+  function persist() { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch (e) { /* storage full or off: keep in memory */ } }
+  const err = (code, status, extra) => Object.assign(new Error(code), { code, status, ...extra });
+
+  async function local(method, path, body) {
+    const db = load();
+    let m;
+    if (path === '/api/projects') {
+      if (method === 'GET') return { projects: [...db.projects].sort((a, b) => b.updated_at - a.updated_at) };
+      if (!String(body.title || '').trim()) throw err('title_needed', 400);
+      const now = Date.now();
+      const p = { id: db.nextId++, title: String(body.title).trim().slice(0, 120), kind: body.kind || 'feature', logline: String(body.logline || '').slice(0, 600), pages: 0, scenes: 0, created_at: now, updated_at: now };
+      db.projects.push(p); persist(); return { project: p };
+    }
+    if ((m = path.match(/^\/api\/projects\/(\d+)(\/delete)?$/))) {
+      const p = db.projects.find((x) => x.id === Number(m[1]));
+      if (!p) throw err('not_found', 404);
+      if (method === 'GET') return { project: p };
+      if (m[2]) { db.projects = db.projects.filter((x) => x !== p); Object.keys(db.docs).forEach((k) => { if (k.startsWith(p.id + ':')) delete db.docs[k]; }); persist(); return { ok: true }; }
+      if (body.title !== undefined) { if (!String(body.title).trim()) throw err('title_needed', 400); p.title = String(body.title).trim().slice(0, 120); }
+      if (body.kind) p.kind = body.kind;
+      if (body.logline !== undefined) p.logline = String(body.logline).slice(0, 600);
+      p.updated_at = Date.now(); persist(); return { project: p };
+    }
+    if ((m = path.match(/^\/api\/projects\/(\d+)\/docs\/([a-z]+)$/))) {
+      const p = db.projects.find((x) => x.id === Number(m[1]));
+      if (!p) throw err('not_found', 404);
+      const k = p.id + ':' + m[2];
+      if (method === 'GET') return db.docs[k] || { data: null, version: 0 };
+      const cur = db.docs[k];
+      const version = (cur ? cur.version : 0) + 1;
+      db.docs[k] = { data: body.data, version, updated_at: Date.now() };
+      p.updated_at = Date.now();
+      if (body.meta && m[2] === 'script') { p.pages = body.meta.pages || 0; p.scenes = body.meta.scenes || 0; }
+      persist(); return { ok: true, version };
+    }
+    if (path === '/api/export') return { projects: db.projects.map((p) => ({ ...p, docs: Object.fromEntries(Object.entries(db.docs).filter(([k]) => k.startsWith(p.id + ':')).map(([k, v]) => [k.split(':')[1], v.data])) })) };
+    return { ok: true };
+  }
+
+  async function request(method, path, body) {
+    if (mode === 'local') return local(method, path, body);
+    let r;
+    try {
+      r = await fetch(path, { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    } catch (e) { throw err('network', 0); }
+    let data = null;
+    try { data = await r.json(); } catch (e) { /* not JSON */ }
+    if (!r.ok) throw err((data && data.error) || 'generic', r.status, { data });
+    return data;
+  }
+
+  const Store = {
+    get mode() { return mode; },
+    // Works out whether a Draaiboek server is there. Returns the signed-in user or null.
+    async start() {
+      try {
+        const r = await fetch('/api/me', { credentials: 'same-origin' });
+        const type = r.headers.get('Content-Type') || '';
+        if (!type.includes('application/json')) throw new Error('no server');
+        if (r.status === 401) return null;
+        if (!r.ok) throw new Error('no server');
+        return await r.json();
+      } catch (e) {
+        mode = 'local';
+        return { name: 'Demo', email: '', plan: 'preview', local: true };
+      }
+    },
+    register: (b) => request('POST', '/api/register', b),
+    login: (b) => request('POST', '/api/login', b),
+    logout: () => request('POST', '/api/logout', {}),
+    setLang: (lang) => (mode === 'server' ? request('POST', '/api/me/lang', { lang }).catch(() => {}) : Promise.resolve()),
+    projects: () => request('GET', '/api/projects').then((r) => r.projects),
+    createProject: (b) => request('POST', '/api/projects', b).then((r) => r.project),
+    updateProject: (id, b) => request('POST', '/api/projects/' + id, b).then((r) => r.project),
+    deleteProject: (id) => request('POST', `/api/projects/${id}/delete`, {}),
+    project: (id) => request('GET', '/api/projects/' + id).then((r) => r.project),
+    loadDoc: (id, kind) => request('GET', `/api/projects/${id}/docs/${kind}`),
+    saveDoc: (id, kind, data, version, meta, force) => request('POST', `/api/projects/${id}/docs/${kind}`, { data, version, meta, force }),
+    exportAll: () => request('GET', '/api/export'),
+  };
+  window.Store = Store;
+})();

@@ -1,0 +1,13 @@
+{
+  "name": "draaiboek",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-01-01",
+  "keep_vars": true,
+  "assets": {
+    "directory": "./site",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "draaiboek-db" }
+  ]
+}

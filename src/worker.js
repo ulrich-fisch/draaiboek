@@ -1,0 +1,283 @@
+// Draaiboek: server side (Cloudflare Worker + D1).
+// Accounts, sessions, projects and project documents (script, breakdown, schedule ...).
+// Static pages come from ./site via the ASSETS binding; this file only answers /api/*.
+
+const SESSION_DAYS = 30;
+const COOKIE = 'draaiboek_session';
+const MAX_DOC_BYTES = 2_000_000; // ~2 MB of JSON per document (a feature script is ~150 KB)
+export const DOC_KINDS = new Set(['script', 'breakdown', 'shots', 'storyboard', 'schedule', 'callsheets', 'budget', 'contacts']);
+export const PROJECT_KINDS = new Set(['feature', 'short', 'episode', 'music_video', 'commercial', 'documentary', 'other']);
+const enc = new TextEncoder();
+
+// Bump this whenever a CREATE/ALTER below changes. The database remembers which version it has.
+const SCHEMA = '2026-12-07a';
+
+const json = (data, status = 200, headers = {}) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers },
+  });
+// Every error carries a short code; the browser shows the message in the user's language.
+const fail = (code, status) => json({ error: code }, status);
+
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+const fromHex = (s) => new Uint8Array(s.match(/../g).map((h) => parseInt(h, 16)));
+const sha256 = async (text) => hex(await crypto.subtle.digest('SHA-256', enc.encode(text)));
+
+async function hashPassword(password, saltHex) {
+  const salt = saltHex ? fromHex(saltHex) : crypto.getRandomValues(new Uint8Array(16));
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: 100000 }, key, 256);
+  return { salt: hex(salt), hash: hex(bits) };
+}
+
+function safeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let r = 0;
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+}
+
+async function migrate(db) {
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE NOT NULL, name TEXT,
+      salt TEXT NOT NULL, hash TEXT NOT NULL, plan TEXT NOT NULL DEFAULT 'free',
+      lang TEXT, created_at INTEGER NOT NULL)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL, expires_at INTEGER NOT NULL)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS attempts (key TEXT NOT NULL, at INTEGER NOT NULL)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS projects (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, title TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'feature', logline TEXT NOT NULL DEFAULT '',
+      pages REAL NOT NULL DEFAULT 0, scenes INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS projects_user ON projects (user_id, updated_at)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS docs (
+      project_id INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL,
+      PRIMARY KEY (project_id, kind))`),
+  ]);
+}
+
+let ready;
+function init(db) {
+  if (!ready) {
+    ready = (async () => {
+      try {
+        const v = await db.prepare("SELECT value FROM settings WHERE key = 'schema'").first();
+        if (v && v.value === SCHEMA) return;
+      } catch { /* first run: tables don't exist yet */ }
+      await migrate(db);
+      await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('schema', ?)").bind(SCHEMA).run();
+    })().catch((e) => { ready = null; throw e; });
+  }
+  return ready;
+}
+
+function cookieValue(request, name) {
+  const m = (request.headers.get('Cookie') || '').match(new RegExp('(?:^|; )' + name + '=([^;]+)'));
+  return m ? m[1] : null;
+}
+
+async function getUser(request, db) {
+  const token = cookieValue(request, COOKIE);
+  if (!token) return null;
+  return (await db.prepare(
+    `SELECT u.id, u.email, u.name, u.plan, u.lang FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = ? AND s.expires_at > ?`).bind(await sha256(token), Date.now()).first()) || null;
+}
+
+async function startSession(db, userId) {
+  const token = hex(crypto.getRandomValues(new Uint8Array(32)));
+  const maxAge = SESSION_DAYS * 86400;
+  await db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+    .bind(await sha256(token), userId, Date.now() + maxAge * 1000).run();
+  return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+}
+
+async function tooMany(db, key, max = 10, windowMs = 15 * 60 * 1000) {
+  await db.prepare('DELETE FROM attempts WHERE at < ?').bind(Date.now() - 24 * 3600 * 1000).run();
+  const r = await db.prepare('SELECT COUNT(*) AS n FROM attempts WHERE key = ? AND at >= ?').bind(key, Date.now() - windowMs).first();
+  return r.n >= max;
+}
+const noteAttempt = (db, key) => db.prepare('INSERT INTO attempts (key, at) VALUES (?, ?)').bind(key, Date.now()).run();
+
+const cleanText = (v, max) => String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max);
+const publicProject = (p) => ({ id: p.id, title: p.title, kind: p.kind, logline: p.logline, pages: p.pages, scenes: p.scenes, created_at: p.created_at, updated_at: p.updated_at });
+
+async function ownProject(db, userId, id) {
+  return db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').bind(id, userId).first();
+}
+
+async function api(request, env, url) {
+  if (!env.DB) return fail('unavailable', 503);
+  try { await init(env.DB); } catch { return json({ error: 'starting' }, 503, { 'Retry-After': '3' }); }
+  const db = env.DB;
+  const path = url.pathname;
+  const post = request.method === 'POST';
+  // Only our own pages may POST (protects against cross-site requests)
+  if (post && request.headers.get('Origin') && request.headers.get('Origin') !== url.origin) return fail('bad_request', 403);
+
+  let body = {};
+  if (post) {
+    const text = await request.text();
+    if (text.length > MAX_DOC_BYTES + 10000) return fail('too_large', 413);
+    try { body = text ? JSON.parse(text) : {}; } catch { return fail('bad_request', 400); }
+  }
+
+  // ---- Accounts ----
+  if (path === '/api/me' && !post) {
+    const u = await getUser(request, db);
+    return u ? json({ email: u.email, name: u.name, plan: u.plan, lang: u.lang }) : fail('signed_out', 401);
+  }
+
+  if (path === '/api/register' && post) {
+    const email = cleanText(body.email, 200).toLowerCase();
+    const name = cleanText(body.name, 80);
+    const password = String(body.password || '');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail('bad_email', 400);
+    if (password.length < 8) return fail('weak_password', 400);
+    const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+    if (await tooMany(db, 'reg:' + ip)) return fail('too_many', 429);
+    await noteAttempt(db, 'reg:' + ip);
+    const { salt, hash } = await hashPassword(password);
+    const lang = body.lang === 'af' ? 'af' : 'en';
+    try {
+      const r = await db.prepare('INSERT INTO users (email, name, salt, hash, lang, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(email, name || email.split('@')[0], salt, hash, lang, Date.now()).run();
+      return json({ ok: true }, 200, { 'Set-Cookie': await startSession(db, r.meta.last_row_id) });
+    } catch {
+      return fail('email_taken', 409);
+    }
+  }
+
+  if (path === '/api/login' && post) {
+    const email = cleanText(body.email, 200).toLowerCase();
+    const password = String(body.password || '');
+    const key = 'login:' + email;
+    if (await tooMany(db, key)) return fail('too_many', 429);
+    const u = await db.prepare('SELECT id, salt, hash FROM users WHERE email = ?').bind(email).first();
+    if (!u) { await hashPassword(password); await noteAttempt(db, key); return fail('wrong_login', 401); }
+    const { hash } = await hashPassword(password, u.salt);
+    if (!safeEqual(hash, u.hash)) { await noteAttempt(db, key); return fail('wrong_login', 401); }
+    return json({ ok: true }, 200, { 'Set-Cookie': await startSession(db, u.id) });
+  }
+
+  if (path === '/api/logout' && post) {
+    const token = cookieValue(request, COOKIE);
+    if (token) await db.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256(token)).run();
+    return json({ ok: true }, 200, { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` });
+  }
+
+  // Everything below needs a signed-in user
+  const u = await getUser(request, db);
+  if (!u) return fail('signed_out', 401);
+
+  if (path === '/api/me/lang' && post) {
+    await db.prepare('UPDATE users SET lang = ? WHERE id = ?').bind(body.lang === 'af' ? 'af' : 'en', u.id).run();
+    return json({ ok: true });
+  }
+
+  // ---- Projects ----
+  if (path === '/api/projects') {
+    if (!post) {
+      const rows = await db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC LIMIT 500').bind(u.id).all();
+      return json({ projects: rows.results.map(publicProject) });
+    }
+    const title = cleanText(body.title, 120);
+    if (!title) return fail('title_needed', 400);
+    const kind = PROJECT_KINDS.has(body.kind) ? body.kind : 'feature';
+    const n = await db.prepare('SELECT COUNT(*) AS n FROM projects WHERE user_id = ?').bind(u.id).first();
+    if (n.n >= 500) return fail('too_many_projects', 400);
+    const now = Date.now();
+    const r = await db.prepare('INSERT INTO projects (user_id, title, kind, logline, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(u.id, title, kind, cleanText(body.logline, 600), now, now).run();
+    return json({ project: publicProject(await ownProject(db, u.id, r.meta.last_row_id)) });
+  }
+
+  let m = path.match(/^\/api\/projects\/(\d+)(\/delete)?$/);
+  if (m) {
+    const p = await ownProject(db, u.id, Number(m[1]));
+    if (!p) return fail('not_found', 404);
+    if (!post) return json({ project: publicProject(p) });
+    if (m[2]) {
+      await db.batch([
+        db.prepare('DELETE FROM docs WHERE project_id = ?').bind(p.id),
+        db.prepare('DELETE FROM projects WHERE id = ?').bind(p.id),
+      ]);
+      return json({ ok: true });
+    }
+    const title = body.title !== undefined ? cleanText(body.title, 120) : p.title;
+    if (!title) return fail('title_needed', 400);
+    const kind = PROJECT_KINDS.has(body.kind) ? body.kind : p.kind;
+    const logline = body.logline !== undefined ? cleanText(body.logline, 600) : p.logline;
+    await db.prepare('UPDATE projects SET title = ?, kind = ?, logline = ?, updated_at = ? WHERE id = ?')
+      .bind(title, kind, logline, Date.now(), p.id).run();
+    return json({ project: publicProject(await ownProject(db, u.id, p.id)) });
+  }
+
+  // ---- Project documents (one JSON document per module) ----
+  m = path.match(/^\/api\/projects\/(\d+)\/docs\/([a-z]+)$/);
+  if (m) {
+    const kind = m[2];
+    if (!DOC_KINDS.has(kind)) return fail('not_found', 404);
+    const p = await ownProject(db, u.id, Number(m[1]));
+    if (!p) return fail('not_found', 404);
+    const row = await db.prepare('SELECT data, version, updated_at FROM docs WHERE project_id = ? AND kind = ?').bind(p.id, kind).first();
+    if (!post) return json(row ? { data: JSON.parse(row.data), version: row.version, updated_at: row.updated_at } : { data: null, version: 0 });
+
+    const data = JSON.stringify(body.data ?? null);
+    if (data.length > MAX_DOC_BYTES) return fail('too_large', 413);
+    const base = Number(body.version) || 0;
+    const now = Date.now();
+    // Optimistic locking: refuse to overwrite a newer copy saved from another tab or device
+    if (row && !body.force && base !== row.version) return json({ error: 'conflict', version: row.version, data: JSON.parse(row.data) }, 409);
+    let version;
+    if (!row) {
+      try {
+        await db.prepare('INSERT INTO docs (project_id, kind, data, version, updated_at) VALUES (?, ?, ?, 1, ?)').bind(p.id, kind, data, now).run();
+      } catch { return fail('conflict', 409); }
+      version = 1;
+    } else {
+      version = row.version + 1;
+      const r = await db.prepare('UPDATE docs SET data = ?, version = ?, updated_at = ? WHERE project_id = ? AND kind = ? AND version = ?')
+        .bind(data, version, now, p.id, kind, row.version).run();
+      if (r.meta && r.meta.changes === 0) return fail('conflict', 409);
+    }
+    // Small stats shown on the project cards
+    const meta = body.meta || {};
+    if (kind === 'script' && (meta.pages !== undefined || meta.scenes !== undefined)) {
+      await db.prepare('UPDATE projects SET pages = ?, scenes = ?, updated_at = ? WHERE id = ?')
+        .bind(Math.max(0, Math.min(9999, Number(meta.pages) || 0)), Math.max(0, Math.min(99999, Math.round(Number(meta.scenes) || 0))), now, p.id).run();
+    } else {
+      await db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').bind(now, p.id).run();
+    }
+    return json({ ok: true, version, updated_at: now });
+  }
+
+  // ---- Data export (POPIA: people may take all their data with them) ----
+  if (path === '/api/export' && !post) {
+    const projects = (await db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY id').bind(u.id).all()).results;
+    const out = [];
+    for (const p of projects) {
+      const docs = (await db.prepare('SELECT kind, data, updated_at FROM docs WHERE project_id = ?').bind(p.id).all()).results;
+      out.push({ ...publicProject(p), docs: Object.fromEntries(docs.map((d) => [d.kind, JSON.parse(d.data)])) });
+    }
+    return json({ account: { email: u.email, name: u.name, plan: u.plan }, projects: out, exported_at: new Date().toISOString() }, 200,
+      { 'Content-Disposition': 'attachment; filename="draaiboek-data.json"' });
+  }
+
+  return fail('not_found', 404);
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith('/api/')) {
+      try { return await api(request, env, url); } catch (e) { return fail('server_error', 500); }
+    }
+    return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
+  },
+};

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7dd3fc"/><stop offset=".55" stop-color="#6366f1"/><stop offset="1" stop-color="#4338ca"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#g)"/>
+  <!-- clapper stripe -->
+  <path d="M15 14 L49 14 L49 21 L15 21 Z" fill="#0f172a"/>
+  <path d="M19 14 L24 14 L21 21 L16 21 Z M29 14 L34 14 L31 21 L26 21 Z M39 14 L44 14 L41 21 L36 21 Z" fill="#f8fafc"/>
+  <!-- page with folded corner -->
+  <path d="M15 23 H43 L49 29 V51 Q49 52 48 52 H16 Q15 52 15 51 Z" fill="#f8fafc"/>
+  <path d="M43 23 V29 H49 Z" fill="#c7d2fe"/>
+  <!-- script lines: heading, action, centred dialogue -->
+  <rect x="19" y="29" width="18" height="2.6" rx="1.3" fill="#4338ca"/>
+  <rect x="19" y="34" width="26" height="2" rx="1" fill="#94a3b8"/>
+  <rect x="27" y="39.5" width="10" height="2" rx="1" fill="#0f172a"/>
+  <rect x="24" y="43.5" width="17" height="2" rx="1" fill="#94a3b8"/>
+  <rect x="24" y="47" width="13" height="2" rx="1" fill="#94a3b8"/>
+</svg>

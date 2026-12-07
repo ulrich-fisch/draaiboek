@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Draaiboek: write, plan and shoot</title>
+  <meta name="description" content="Screenwriting and production planning in English and Afrikaans: script, breakdown, shot list, storyboard, schedule, call sheets and budget in one place.">
+  <meta name="theme-color" content="#0b1020">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Courier+Prime&family=Inter:wght@400;600;700;800&display=swap">
+  <link rel="stylesheet" href="css/app.css">
+  <style>
+    .land { max-width: 1100px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 40px) 60px; }
+    .land-nav { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; }
+    .hero { display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; align-items: center; padding: 50px 0 60px; }
+    .hero h1 { font-size: clamp(34px, 5vw, 56px); letter-spacing: -.03em; line-height: 1.05; }
+    .hero h1 span { background: linear-gradient(90deg, var(--accent2), var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .hero p { font-size: 17px; color: #cbd5e1; max-width: 520px; }
+    .cta { display: flex; gap: 10px; margin-top: 22px; flex-wrap: wrap; }
+    .cta .btn { padding: 12px 22px; font-size: 15px; }
+    .mock { background: #fff; color: #111; border-radius: 6px; padding: 26px 24px 26px 46px; font: 13px/1.25 'Courier Prime', monospace; box-shadow: 0 30px 80px rgba(0, 0, 0, .5); transform: rotate(1.5deg); }
+    .mock .s { text-transform: uppercase; font-weight: 700; margin-bottom: 12px; }
+    .mock .c { margin: 12px 0 0 34%; } .mock .d { margin: 0 14% 0 18%; } .mock .p { margin-left: 26%; }
+    .feats { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+    .feat { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
+    .feat b { display: block; font-size: 15px; margin-bottom: 4px; }
+    .feat span { color: var(--muted); font-size: 13px; }
+    .feat .ic { font-size: 22px; margin-bottom: 8px; color: var(--accent2); }
+    .soon-pill { font-size: 10px; color: var(--warn); border: 1px solid rgba(251, 191, 36, .4); border-radius: 999px; padding: 1px 7px; margin-left: 6px; vertical-align: middle; }
+    h2.sec { font-size: 26px; margin: 10px 0 18px; }
+    footer { color: var(--muted); font-size: 12px; text-align: center; padding: 30px 0 10px; }
+    @media (max-width: 820px) { .hero { grid-template-columns: 1fr; } .mock { transform: none; } }
+  </style>
+</head>
+<body>
+  <div class="land">
+    <nav class="land-nav">
+      <a class="brand" href="./"><img src="favicon.svg" alt="" width="30" height="30"><span>Draaiboek</span></a>
+      <div class="top-right"><div class="lang" id="lang"></div><a class="btn ghost" href="app.html" data-i18n="l_signin"></a></div>
+    </nav>
+    <section class="hero">
+      <div>
+        <h1 data-i18n-html="l_h1"></h1>
+        <p data-i18n="l_sub"></p>
+        <div class="cta"><a class="btn" href="app.html" data-i18n="l_start"></a></div>
+      </div>
+      <div class="mock" aria-hidden="true">
+        <div class="s">BINNE. KOMBUIS - NAG</div>
+        <div>Die ketel kook. ULRICH (30s) staar na ’n leë bladsy.</div>
+        <div class="c">ULRICH</div>
+        <div class="p">(vir niemand)</div>
+        <div class="d">Een draaiboek. Een skedule. Een plek vir alles.</div>
+        <div class="c">KETEL</div>
+        <div class="d">Fwiiiieeeet.</div>
+      </div>
+    </section>
+    <h2 class="sec" data-i18n="l_feats"></h2>
+    <div class="feats" id="feats"></div>
+    <footer>© <span id="yr"></span> Fischbowl Productions · <span data-i18n="l_made"></span></footer>
+  </div>
+  <script src="js/i18n.js"></script>
+  <script>
+    (function () {
+      const L = {
+        en: { l_signin: 'Sign in', l_start: 'Start writing, free', l_h1: 'Write it. Plan it. <span>Shoot it.</span>',
+          l_sub: 'Screenwriting and production planning in one place, in English and Afrikaans. From the first FADE IN to the last call sheet.',
+          l_feats: 'Everything from page to set', l_made: 'Made in South Africa, for storytellers everywhere.' },
+        af: { l_signin: 'Teken in', l_start: 'Begin skryf, gratis', l_h1: 'Skryf dit. Beplan dit. <span>Skiet dit.</span>',
+          l_sub: 'Draaiboekskryf en produksiebeplanning op een plek, in Afrikaans en Engels. Van die eerste VERDOWE IN tot die laaste roepblad.',
+          l_feats: 'Alles van bladsy tot stel', l_made: 'Gemaak in Suid-Afrika, vir storievertellers oral.' },
+      };
+      const F = [
+        ['✎', 'mod_script', { en: 'Industry-standard formatting as you type. Import and export Fountain and Final Draft, print to PDF.', af: 'Bedryfstandaard-formatering terwyl jy tik. Voer Fountain en Final Draft in en uit, druk na PDF.' }, false],
+        ['◧', 'mod_breakdown', { en: 'Tag cast, props, wardrobe and locations straight from the script.', af: 'Merk spelers, rekwisiete, kostuums en liggings direk in die draaiboek.' }, true],
+        ['▦', 'mod_shots', { en: 'Shot lists and storyboards per scene, no drawing skills needed.', af: 'Skootlyste en storiebord per toneel, geen tekenvernuf nodig nie.' }, true],
+        ['☰', 'mod_schedule', { en: 'Stripboard scheduling and one-click call sheets for cast and crew.', af: 'Stroke-skedulering en roepblaaie met een klik vir spelers en span.' }, true],
+        ['▤', 'mod_bookings', { en: 'See who is booked where across all your productions, like Float.', af: 'Sien wie waar bespreek is oor al jou produksies heen, soos Float.' }, true],
+        ['R', 'mod_budget', { en: 'Budgets in rand, plus one list for cast, crew, locations and suppliers.', af: 'Begrotings in rand, plus een lys vir spelers, span, liggings en verskaffers.' }, true],
+      ];
+      function draw() {
+        const lg = I18N.lang;
+        document.querySelectorAll('[data-i18n]').forEach((e) => { if (L[lg][e.dataset.i18n]) e.textContent = L[lg][e.dataset.i18n]; });
+        document.querySelectorAll('[data-i18n-html]').forEach((e) => { e.innerHTML = L[lg][e.dataset.i18nHtml]; });
+        const box = document.getElementById('feats'); box.innerHTML = '';
+        F.forEach(([ic, key, txt, soon]) => {
+          const d = document.createElement('div'); d.className = 'feat';
+          d.innerHTML = `<div class="ic">${ic}</div><b>${I18N.t(key)}${soon ? `<span class="soon-pill">${I18N.t('soon_badge')}</span>` : ''}</b><span>${txt[lg]}</span>`;
+          box.appendChild(d);
+        });
+        const sw = document.getElementById('lang'); sw.innerHTML = '';
+        ['en', 'af'].forEach((l) => { const b = document.createElement('button'); b.textContent = l.toUpperCase(); if (l === lg) b.className = 'on'; b.onclick = () => { I18N.setLang(l); draw(); }; sw.appendChild(b); });
+      }
+      document.getElementById('yr').textContent = new Date().getFullYear();
+      draw();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+# Draaiboek (READ FIRST)
+Screenwriting + production planning web app (like StudioBinder / Celtx), by Fischbowl Productions.
+Owner: Ulrich Fischer. He is not a coder: explain in plain language, small steps, with a one-line "what this does and why".
+Working title "Draaiboek" (Afrikaans for screenplay); the name may still change.
+
+## Stack (same pattern as Stroom/Stream)
+- Cloudflare Worker `draaiboek` (`src/worker.js`) answers `/api/*`; static files in `site/` (no build step, plain JS + CSS).
+- D1 database `draaiboek-db` (binding `DB`). Tables: users, sessions, attempts, projects, docs, settings.
+- Each project module stores ONE JSON document in `docs` (kind = script | breakdown | shots | storyboard | schedule | callsheets | budget | contacts), with optimistic version locking.
+- Code and API names are English. All UI text lives in `site/js/i18n.js` in English AND Afrikaans: add every key in both. Keep the humour light and tasteful.
+- With no server (preview link / opened from disk) `site/js/store.js` switches to local mode and keeps data in the browser.
+
+## Test
+- Server: `node --experimental-sqlite tools/test-worker.mjs`
+- Run locally: `node --experimental-sqlite tools/dev-server.mjs` then open http://localhost:8787
+
+## Workflow
+Claude pushes a branch and opens a pull request; Ulrich merges; Cloudflare deploys `main` automatically.
+See ROADMAP.md for the phases.
