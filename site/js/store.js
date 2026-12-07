@@ -91,6 +91,18 @@
     loadDoc: (id, kind) => request('GET', `/api/projects/${id}/docs/${kind}`),
     saveDoc: (id, kind, data, version, meta, force) => request('POST', `/api/projects/${id}/docs/${kind}`, { data, version, meta, force }),
     exportAll: () => request('GET', '/api/export'),
+    // Images: on the server they go to file storage; in local mode they stay inside the document as small data URLs
+    async uploadImage(id, blob) {
+      if (mode === 'local') return new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
+      let r;
+      try { r = await fetch(`/api/projects/${id}/files`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': blob.type || 'image/jpeg' }, body: blob }); }
+      catch (e) { throw err('network', 0); }
+      const data = await r.json().catch(() => null);
+      if (!r.ok) throw err((data && data.error) || 'generic', r.status);
+      return data.name;
+    },
+    imageUrl: (id, name) => (!name ? '' : name.startsWith('data:') ? name : `/api/projects/${id}/files/${name}`),
+    deleteImage: (id, name) => (mode === 'local' || !name || name.startsWith('data:') ? Promise.resolve() : request('POST', `/api/projects/${id}/files/${name}/delete`, {}).catch(() => {})),
   };
   window.Store = Store;
 })();

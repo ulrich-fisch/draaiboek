@@ -9,5 +9,8 @@
   },
   "d1_databases": [
     { "binding": "DB", "database_name": "draaiboek-db" }
+  ],
+  "r2_buckets": [
+    { "binding": "FILES", "bucket_name": "draaiboek-files" }
   ]
 }

@@ -7,9 +7,13 @@
   Enter/Tab flow like Final Draft, BINNE./BUITE./INT./EXT. detection, character autocomplete, scene and character panels,
   undo/redo, autosave with conflict protection and offline backup, title page, A4/Letter, scene numbers,
   import/export Fountain and Final Draft (.fdx), PDF via print
-## Phase 2: breakdown, shot list, storyboard
-- Tag cast/props/wardrobe/locations/vehicles in the script; per-scene breakdown sheets
-- Shot list per scene; storyboard frames from uploaded images (needs R2 storage bucket)
+## Phase 2: breakdown, shot list, storyboard (DONE)
+- Scenes have permanent ids, so breakdowns and shots stay attached when scenes are added or moved
+- Breakdown: select words in the scene to tag them (15 standard categories), speaking cast added automatically,
+  synopsis, all-elements overview with scene numbers, printable breakdown sheets
+- Shot list: per scene, numbered 1A/1B..., size, angle, movement, lens, description, minutes, done; print (landscape)
+- Storyboard: same shots drawn as frames; upload/drag/paste images (stored in R2 bucket `draaiboek-files`),
+  automatic framing sketch per shot size for people who don't draw; aspect ratios; print
 ## Phase 3: schedule + call sheets
 - Stripboard (drag scene strips onto shoot days), day-out-of-days, call sheets (PDF + email via an email service)
 ## Phase 4: budget, cast & crew, crew planner (Float-style)

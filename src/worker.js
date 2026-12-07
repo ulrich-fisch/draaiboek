@@ -6,6 +6,7 @@ const SESSION_DAYS = 30;
 const COOKIE = 'draaiboek_session';
 const MAX_DOC_BYTES = 2_000_000; // ~2 MB of JSON per document (a feature script is ~150 KB)
 export const DOC_KINDS = new Set(['script', 'breakdown', 'shots', 'storyboard', 'schedule', 'callsheets', 'budget', 'contacts']);
+// Images live in the R2 bucket bound as FILES, under p<projectId>/<random name>
 export const PROJECT_KINDS = new Set(['feature', 'short', 'episode', 'music_video', 'commercial', 'documentary', 'other']);
 const enc = new TextEncoder();
 
@@ -111,6 +112,46 @@ async function ownProject(db, userId, id) {
   return db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').bind(id, userId).first();
 }
 
+const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+const MAX_IMAGE_BYTES = 5_000_000;
+
+async function files(request, env, projectId, name, del, post) {
+  const db = env.DB;
+  const u = await getUser(request, db);
+  if (!u) return fail('signed_out', 401);
+  const p = await ownProject(db, u.id, projectId);
+  if (!p) return fail('not_found', 404);
+  if (!env.FILES) return fail('storage_unavailable', 503);
+  if (!name) {
+    if (!post) return fail('not_found', 404);
+    const type = (request.headers.get('Content-Type') || '').split(';')[0].trim();
+    if (!IMAGE_TYPES[type]) return fail('bad_image', 415);
+    const bytes = await request.arrayBuffer();
+    if (!bytes.byteLength) return fail('bad_image', 400);
+    if (bytes.byteLength > MAX_IMAGE_BYTES) return fail('too_large', 413);
+    const file = hex(crypto.getRandomValues(new Uint8Array(12))) + '.' + IMAGE_TYPES[type];
+    await env.FILES.put(`p${p.id}/${file}`, bytes, { httpMetadata: { contentType: type } });
+    return json({ name: file });
+  }
+  const key = `p${p.id}/${name}`;
+  if (del && post) { await env.FILES.delete(key); return json({ ok: true }); }
+  if (post) return fail('not_found', 404);
+  const obj = await env.FILES.get(key);
+  if (!obj) return fail('not_found', 404);
+  return new Response(obj.body, { headers: { 'Content-Type': (obj.httpMetadata && obj.httpMetadata.contentType) || 'image/jpeg', 'Cache-Control': 'private, max-age=31536000, immutable' } });
+}
+
+async function deleteProjectFiles(env, projectId) {
+  if (!env.FILES) return;
+  let cursor;
+  do {
+    const list = await env.FILES.list({ prefix: `p${projectId}/`, cursor });
+    const keys = list.objects.map((o) => o.key);
+    if (keys.length) await env.FILES.delete(keys);
+    cursor = list.truncated ? list.cursor : undefined;
+  } while (cursor);
+}
+
 async function api(request, env, url) {
   if (!env.DB) return fail('unavailable', 503);
   try { await init(env.DB); } catch { return json({ error: 'starting' }, 503, { 'Retry-After': '3' }); }
@@ -119,6 +160,10 @@ async function api(request, env, url) {
   const post = request.method === 'POST';
   // Only our own pages may POST (protects against cross-site requests)
   if (post && request.headers.get('Origin') && request.headers.get('Origin') !== url.origin) return fail('bad_request', 403);
+
+  // Images (storyboard frames) are raw bytes, not JSON, so they are handled before the JSON body is read
+  const fm = path.match(/^\/api\/projects\/(\d+)\/files(?:\/([a-z0-9]{8,40}\.(?:jpg|png|webp))(\/delete)?)?$/);
+  if (fm) return files(request, env, Number(fm[1]), fm[2], !!fm[3], post);
 
   let body = {};
   if (post) {
@@ -207,6 +252,7 @@ async function api(request, env, url) {
         db.prepare('DELETE FROM docs WHERE project_id = ?').bind(p.id),
         db.prepare('DELETE FROM projects WHERE id = ?').bind(p.id),
       ]);
+      try { await deleteProjectFiles(env, p.id); } catch (e) { /* storage hiccup: the project itself is gone */ }
       return json({ ok: true });
     }
     const title = body.title !== undefined ? cleanText(body.title, 120) : p.title;
