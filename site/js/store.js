@@ -22,7 +22,7 @@
       if (method === 'GET') return { projects: [...db.projects].sort((a, b) => b.updated_at - a.updated_at) };
       if (!String(body.title || '').trim()) throw err('title_needed', 400);
       const now = Date.now();
-      const p = { id: db.nextId++, title: String(body.title).trim().slice(0, 120), kind: body.kind || 'feature', logline: String(body.logline || '').slice(0, 600), pages: 0, scenes: 0, created_at: now, updated_at: now };
+      const p = { role: 'owner', id: db.nextId++, title: String(body.title).trim().slice(0, 120), kind: body.kind || 'feature', logline: String(body.logline || '').slice(0, 600), pages: 0, scenes: 0, created_at: now, updated_at: now };
       db.projects.push(p); persist(); return { project: p };
     }
     if ((m = path.match(/^\/api\/projects\/(\d+)(\/delete)?$/))) {
@@ -55,6 +55,16 @@
       db.docs[k] = { data: body.data, version, updated_at: Date.now() }; persist(); return { ok: true, version };
     }
     if (/\/email$/.test(path)) throw err('email_unavailable', 503);
+    if ((m = path.match(/^\/api\/projects\/(\d+)\/comments(?:\/(\d+)\/(resolve|delete))?$/))) {
+      const k = m[1] + ':comments';
+      const list = db.docs[k] || (db.docs[k] = { data: [], version: 1 });
+      if (method === 'GET') return { comments: list.data };
+      if (!m[2]) { if (!String(body.text || '').trim()) throw err('bad_request', 400); const c = { id: Date.now(), author: 'Demo', scene: body.scene || '', text: String(body.text).trim().slice(0, 2000), resolved: false, created_at: Date.now(), mine: true }; list.data.push(c); persist(); return { comment: c }; }
+      const c = list.data.find((x) => String(x.id) === m[2]);
+      if (m[3] === 'delete') list.data = list.data.filter((x) => x !== c); else if (c) c.resolved = body.resolved !== false;
+      persist(); return { ok: true };
+    }
+    if (/\/members|\/billing\//.test(path)) throw err('live_only', 400);
     if (path === '/api/export') return { projects: db.projects.map((p) => ({ ...p, docs: Object.fromEntries(Object.entries(db.docs).filter(([k]) => k.startsWith(p.id + ':')).map(([k, v]) => [k.split(':')[1], v.data])) })) };
     return { ok: true };
   }
@@ -84,7 +94,7 @@
         return await r.json();
       } catch (e) {
         mode = 'local';
-        return { name: 'Demo', email: '', plan: 'preview', local: true };
+        return { name: 'Demo', email: '', plan: 'pro', local: true, limits: { projects: null }, payments: false, prices: {} };
       }
     },
     register: (b) => request('POST', '/api/register', b),
@@ -104,6 +114,15 @@
     loadUserDoc: (kind) => request('GET', '/api/me/docs/' + kind),
     saveUserDoc: (kind, data, version) => request('POST', '/api/me/docs/' + kind, { data, version }),
     emailSheet: (id, payload) => request('POST', `/api/projects/${id}/email`, payload),
+    members: (id) => request('GET', `/api/projects/${id}/members`),
+    addMember: (id, email, role) => request('POST', `/api/projects/${id}/members`, { email, role }),
+    removeMember: (id, email) => request('POST', `/api/projects/${id}/members/remove`, { email }),
+    comments: (id) => request('GET', `/api/projects/${id}/comments`).then((r) => r.comments),
+    addComment: (id, scene, text) => request('POST', `/api/projects/${id}/comments`, { scene, text }).then((r) => r.comment),
+    resolveComment: (id, cid, resolved) => request('POST', `/api/projects/${id}/comments/${cid}/resolve`, { resolved }),
+    deleteComment: (id, cid) => request('POST', `/api/projects/${id}/comments/${cid}/delete`, {}),
+    checkout: (plan) => request('POST', '/api/billing/checkout', { plan }),
+    cancelPlan: () => request('POST', '/api/billing/cancel', {}),
     // Images: on the server they go to file storage; in local mode they stay inside the document as small data URLs
     async uploadImage(id, blob) {
       if (mode === 'local') return new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });

@@ -2,7 +2,11 @@
 // Accounts, sessions, projects and project documents (script, breakdown, schedule ...).
 // Static pages come from ./site via the ASSETS binding; this file only answers /api/*.
 
+import { config as payfastConfig, buildCheckout, processItn, cancelSubscription, PLANS } from './payfast.js';
+
 const SESSION_DAYS = 30;
+const FREE_PROJECT_LIMIT = 3;  // own projects on the free plan
+const MAX_MEMBERS = 50;        // team members per project
 const COOKIE = 'draaiboek_session';
 const MAX_DOC_BYTES = 2_000_000; // ~2 MB of JSON per document (a feature script is ~150 KB)
 export const DOC_KINDS = new Set(['script', 'breakdown', 'shots', 'storyboard', 'schedule', 'callsheets', 'budget', 'contacts']);
@@ -14,7 +18,7 @@ export const PROJECT_KINDS = new Set(['feature', 'short', 'episode', 'music_vide
 const enc = new TextEncoder();
 
 // Bump this whenever a CREATE/ALTER below changes. The database remembers which version it has.
-const SCHEMA = '2026-12-07b';
+const SCHEMA = '2026-12-07c';
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -58,6 +62,16 @@ async function migrate(db) {
       pages REAL NOT NULL DEFAULT 0, scenes INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS projects_user ON projects (user_id, updated_at)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS members (
+      project_id INTEGER NOT NULL, email TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'editor',
+      invited_by INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (project_id, email))`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS members_email ON members (email)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS comments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, user_id INTEGER NOT NULL, author TEXT NOT NULL,
+      scene TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, resolved INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS comments_project ON comments (project_id, created_at)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS orders (
+      id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, plan TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS user_docs (
       user_id INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL,
       version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL,
@@ -67,6 +81,15 @@ async function migrate(db) {
       version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL,
       PRIMARY KEY (project_id, kind))`),
   ]);
+  // Columns added after the first release (existing databases get them here)
+  await addColumns(db, [['users', 'plan_period', 'TEXT'], ['users', 'pf_token', 'TEXT']]);
+}
+
+async function addColumns(db, cols) {
+  for (const [table, col, type] of cols) {
+    const have = (await db.prepare(`PRAGMA table_info(${table})`).all()).results.map((r) => r.name);
+    if (!have.includes(col)) await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`).run();
+  }
 }
 
 let ready;
@@ -93,7 +116,7 @@ async function getUser(request, db) {
   const token = cookieValue(request, COOKIE);
   if (!token) return null;
   return (await db.prepare(
-    `SELECT u.id, u.email, u.name, u.plan, u.lang FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.email, u.name, u.plan, u.lang, u.plan_period, u.pf_token FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`).bind(await sha256(token), Date.now()).first()) || null;
 }
 
@@ -113,10 +136,28 @@ async function tooMany(db, key, max = 10, windowMs = 15 * 60 * 1000) {
 const noteAttempt = (db, key) => db.prepare('INSERT INTO attempts (key, at) VALUES (?, ?)').bind(key, Date.now()).run();
 
 const cleanText = (v, max) => String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max);
-const publicProject = (p) => ({ id: p.id, title: p.title, kind: p.kind, logline: p.logline, pages: p.pages, scenes: p.scenes, created_at: p.created_at, updated_at: p.updated_at });
+const publicProject = (p, role) => ({ id: p.id, title: p.title, kind: p.kind, logline: p.logline, pages: p.pages, scenes: p.scenes, created_at: p.created_at, updated_at: p.updated_at,
+  role: role || 'owner', owner_name: role && role !== 'owner' ? (p.owner_name || p.owner_email || '') : undefined });
 
 async function ownProject(db, userId, id) {
   return db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').bind(id, userId).first();
+}
+// The project plus the caller's role on it: owner | editor | viewer. null = no access.
+async function accessProject(db, u, id) {
+  const p = await db.prepare('SELECT p.*, o.name AS owner_name, o.email AS owner_email, o.plan AS owner_plan FROM projects p JOIN users o ON o.id = p.user_id WHERE p.id = ?').bind(id).first();
+  if (!p) return null;
+  if (p.user_id === u.id) return { p, role: 'owner' };
+  const m = await db.prepare('SELECT role FROM members WHERE project_id = ? AND email = ?').bind(id, u.email).first();
+  return m ? { p, role: m.role } : null;
+}
+const canEdit = (a) => !!a && (a.role === 'owner' || a.role === 'editor');
+// Pro = paid plan, or the owner of this Draaiboek installation (OWNER_EMAIL secret)
+const isPro = (u, env) => u.plan === 'pro' || (!!env.OWNER_EMAIL && u.email === String(env.OWNER_EMAIL).trim().toLowerCase());
+async function allProjects(db, u) {
+  const own = (await db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC LIMIT 500').bind(u.id).all()).results.map((p) => ({ p, role: 'owner' }));
+  const shared = (await db.prepare(`SELECT p.*, m.role AS m_role, o.name AS owner_name, o.email AS owner_email FROM members m
+    JOIN projects p ON p.id = m.project_id JOIN users o ON o.id = p.user_id WHERE m.email = ? ORDER BY p.updated_at DESC LIMIT 500`).bind(u.email).all()).results.map((p) => ({ p, role: p.m_role }));
+  return [...own, ...shared].sort((a, b) => b.p.updated_at - a.p.updated_at);
 }
 
 const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
@@ -126,8 +167,10 @@ async function files(request, env, projectId, name, del, post) {
   const db = env.DB;
   const u = await getUser(request, db);
   if (!u) return fail('signed_out', 401);
-  const p = await ownProject(db, u.id, projectId);
-  if (!p) return fail('not_found', 404);
+  const a = await accessProject(db, u, projectId);
+  if (!a) return fail('not_found', 404);
+  const p = a.p;
+  if (post && !canEdit(a)) return fail('read_only', 403);
   if (!env.FILES) return fail('storage_unavailable', 503);
   if (!name) {
     if (!post) return fail('not_found', 404);
@@ -224,6 +267,14 @@ async function api(request, env, url) {
   // Only our own pages may POST (protects against cross-site requests)
   if (post && request.headers.get('Origin') && request.headers.get('Origin') !== url.origin) return fail('bad_request', 403);
 
+  // PayFast tells us about payments here (form-encoded, server to server, no session)
+  if (path === '/api/payfast-itn' && post) {
+    const cfg = payfastConfig(env);
+    if (!cfg) return new Response('not configured', { status: 503 });
+    const r = await processItn({ db, cfg, bodyText: await request.text() });
+    return new Response(r.note, { status: r.status });
+  }
+
   // Images (storyboard frames) are raw bytes, not JSON, so they are handled before the JSON body is read
   const fm = path.match(/^\/api\/projects\/(\d+)\/files(?:\/([a-z0-9]{8,40}\.(?:jpg|png|webp))(\/delete)?)?$/);
   if (fm) return files(request, env, Number(fm[1]), fm[2], !!fm[3], post);
@@ -238,7 +289,10 @@ async function api(request, env, url) {
   // ---- Accounts ----
   if (path === '/api/me' && !post) {
     const u = await getUser(request, db);
-    return u ? json({ email: u.email, name: u.name, plan: u.plan, lang: u.lang }) : fail('signed_out', 401);
+    if (!u) return fail('signed_out', 401);
+    return json({ email: u.email, name: u.name, plan: isPro(u, env) ? 'pro' : 'free', paid: u.plan === 'pro', plan_period: u.plan_period || null, lang: u.lang,
+      limits: { projects: isPro(u, env) ? null : FREE_PROJECT_LIMIT }, payments: !!payfastConfig(env),
+      prices: Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, { amount: v.recurring, trial_days: v.trialDays }])) });
   }
 
   if (path === '/api/register' && post) {
@@ -289,14 +343,19 @@ async function api(request, env, url) {
     const { hash } = await hashPassword(String(body.password || ''), row.salt);
     if (!safeEqual(hash, row.hash)) return fail('wrong_password', 401);
     const ids = (await db.prepare('SELECT id FROM projects WHERE user_id = ?').bind(u.id).all()).results.map((r) => r.id);
+    if (u.pf_token) { const cfg = payfastConfig(env); if (cfg) { try { await cancelSubscription(cfg, u.pf_token); } catch (e) { /* keep going */ } } }
     for (const id of ids) {
       await db.prepare('DELETE FROM docs WHERE project_id = ?').bind(id).run();
+      await db.prepare('DELETE FROM members WHERE project_id = ?').bind(id).run();
+      await db.prepare('DELETE FROM comments WHERE project_id = ?').bind(id).run();
       try { await deleteProjectFiles(env, id); } catch (e) { /* keep going */ }
     }
     await db.batch([
       db.prepare('DELETE FROM projects WHERE user_id = ?').bind(u.id),
       db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(u.id),
       db.prepare('DELETE FROM user_docs WHERE user_id = ?').bind(u.id),
+      db.prepare('DELETE FROM members WHERE email = ?').bind(u.email),
+      db.prepare('DELETE FROM comments WHERE user_id = ?').bind(u.id),
       db.prepare('DELETE FROM users WHERE id = ?').bind(u.id),
     ]);
     return json({ ok: true }, 200, { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` });
@@ -309,15 +368,13 @@ async function api(request, env, url) {
 
   // ---- Projects ----
   if (path === '/api/projects') {
-    if (!post) {
-      const rows = await db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC LIMIT 500').bind(u.id).all();
-      return json({ projects: rows.results.map(publicProject) });
-    }
+    if (!post) return json({ projects: (await allProjects(db, u)).map((x) => publicProject(x.p, x.role)) });
     const title = cleanText(body.title, 120);
     if (!title) return fail('title_needed', 400);
     const kind = PROJECT_KINDS.has(body.kind) ? body.kind : 'feature';
     const n = await db.prepare('SELECT COUNT(*) AS n FROM projects WHERE user_id = ?').bind(u.id).first();
     if (n.n >= 500) return fail('too_many_projects', 400);
+    if (!isPro(u, env) && n.n >= FREE_PROJECT_LIMIT) return fail('pro_required', 402);
     const now = Date.now();
     const r = await db.prepare('INSERT INTO projects (user_id, title, kind, logline, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(u.id, title, kind, cleanText(body.logline, 600), now, now).run();
@@ -326,12 +383,17 @@ async function api(request, env, url) {
 
   let m = path.match(/^\/api\/projects\/(\d+)(\/delete)?$/);
   if (m) {
-    const p = await ownProject(db, u.id, Number(m[1]));
-    if (!p) return fail('not_found', 404);
-    if (!post) return json({ project: publicProject(p) });
+    const a = await accessProject(db, u, Number(m[1]));
+    if (!a) return fail('not_found', 404);
+    const p = a.p;
+    if (!post) return json({ project: publicProject(p, a.role) });
+    if (m[2] && a.role !== 'owner') return fail('owner_only', 403);
+    if (!canEdit(a)) return fail('read_only', 403);
     if (m[2]) {
       await db.batch([
         db.prepare('DELETE FROM docs WHERE project_id = ?').bind(p.id),
+        db.prepare('DELETE FROM members WHERE project_id = ?').bind(p.id),
+        db.prepare('DELETE FROM comments WHERE project_id = ?').bind(p.id),
         db.prepare('DELETE FROM projects WHERE id = ?').bind(p.id),
       ]);
       try { await deleteProjectFiles(env, p.id); } catch (e) { /* storage hiccup: the project itself is gone */ }
@@ -343,7 +405,7 @@ async function api(request, env, url) {
     const logline = body.logline !== undefined ? cleanText(body.logline, 600) : p.logline;
     await db.prepare('UPDATE projects SET title = ?, kind = ?, logline = ?, updated_at = ? WHERE id = ?')
       .bind(title, kind, logline, Date.now(), p.id).run();
-    return json({ project: publicProject(await ownProject(db, u.id, p.id)) });
+    return json({ project: publicProject({ ...p, title, kind, logline, updated_at: Date.now() }, a.role) });
   }
 
   // ---- Project documents (one JSON document per module) ----
@@ -351,10 +413,12 @@ async function api(request, env, url) {
   if (m) {
     const kind = m[2];
     if (!DOC_KINDS.has(kind)) return fail('not_found', 404);
-    const p = await ownProject(db, u.id, Number(m[1]));
-    if (!p) return fail('not_found', 404);
+    const a = await accessProject(db, u, Number(m[1]));
+    if (!a) return fail('not_found', 404);
+    const p = a.p;
     const row = await db.prepare('SELECT data, version, updated_at FROM docs WHERE project_id = ? AND kind = ?').bind(p.id, kind).first();
     if (!post) return json(row ? { data: JSON.parse(row.data), version: row.version, updated_at: row.updated_at } : { data: null, version: 0 });
+    if (!canEdit(a)) return fail('read_only', 403);
 
     const data = JSON.stringify(body.data ?? null);
     if (data.length > MAX_DOC_BYTES) return fail('too_large', 413);
@@ -385,6 +449,91 @@ async function api(request, env, url) {
     return json({ ok: true, version, updated_at: now });
   }
 
+  // ---- Team: share a project with other people by email ----
+  m = path.match(/^\/api\/projects\/(\d+)\/members(\/remove)?$/);
+  if (m) {
+    const a = await accessProject(db, u, Number(m[1]));
+    if (!a) return fail('not_found', 404);
+    const p = a.p;
+    if (!post) {
+      const rows = (await db.prepare('SELECT m.email, m.role, m.created_at, us.name FROM members m LEFT JOIN users us ON us.email = m.email WHERE m.project_id = ? ORDER BY m.created_at').bind(p.id).all()).results;
+      return json({ owner: { name: p.owner_name, email: p.owner_email }, members: rows.map((r) => ({ email: r.email, role: r.role, name: r.name || null, joined: !!r.name })), role: a.role });
+    }
+    const email = cleanText(body.email, 200).toLowerCase();
+    if (m[2]) { // remove someone (owner), or leave the project yourself
+      if (a.role !== 'owner' && email !== u.email) return fail('owner_only', 403);
+      await db.prepare('DELETE FROM members WHERE project_id = ? AND email = ?').bind(p.id, email).run();
+      return json({ ok: true });
+    }
+    if (a.role !== 'owner') return fail('owner_only', 403);
+    if (!isPro(u, env)) return fail('pro_required', 402);
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email === u.email) return fail('bad_email', 400);
+    const role = body.role === 'viewer' ? 'viewer' : 'editor';
+    const have = await db.prepare('SELECT COUNT(*) AS n FROM members WHERE project_id = ?').bind(p.id).first();
+    const exists = await db.prepare('SELECT 1 FROM members WHERE project_id = ? AND email = ?').bind(p.id, email).first();
+    if (!exists && have.n >= MAX_MEMBERS) return fail('too_many_members', 400);
+    if (exists) await db.prepare('UPDATE members SET role = ? WHERE project_id = ? AND email = ?').bind(role, p.id, email).run();
+    else await db.prepare('INSERT INTO members (project_id, email, role, invited_by, created_at) VALUES (?, ?, ?, ?, ?)').bind(p.id, email, role, u.id, Date.now()).run();
+    let emailed = false;
+    if (!exists && env.MAIL_FROM && (env.EMAIL || env.RESEND_API_KEY)) {
+      const who = u.name || u.email, link = `${url.origin}/app.html`;
+      const msg = `${who} shared “${p.title}” with you on Draaiboek.\n${who} het “${p.title}” met jou gedeel op Draaiboek.\n\nSign in or create an account with this email address / Teken in of skep ’n rekening met hierdie e-posadres:\n${link}`;
+      try { emailed = await sendMail(env, { from: env.MAIL_FROM, to: email, name: '', replyTo: u.email, subject: `${p.title} · Draaiboek`, html: `<div style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap">${escHtml(msg)}</div>`, text: msg }); } catch (e) { emailed = false; }
+    }
+    return json({ ok: true, emailed });
+  }
+
+  // ---- Comments (anyone on the project can comment, viewers too) ----
+  m = path.match(/^\/api\/projects\/(\d+)\/comments(?:\/(\d+)\/(resolve|delete))?$/);
+  if (m) {
+    const a = await accessProject(db, u, Number(m[1]));
+    if (!a) return fail('not_found', 404);
+    const p = a.p;
+    if (!post) {
+      const rows = (await db.prepare('SELECT id, user_id, author, scene, text, resolved, created_at FROM comments WHERE project_id = ? ORDER BY created_at LIMIT 1000').bind(p.id).all()).results;
+      return json({ comments: rows.map((r) => ({ id: r.id, author: r.author, scene: r.scene, text: r.text, resolved: !!r.resolved, created_at: r.created_at, mine: r.user_id === u.id })) });
+    }
+    if (!m[2]) {
+      const text = cleanText(body.text, 2000);
+      if (!text) return fail('bad_request', 400);
+      const n = await db.prepare('SELECT COUNT(*) AS n FROM comments WHERE project_id = ?').bind(p.id).first();
+      if (n.n >= 5000) return fail('too_many', 429);
+      const now = Date.now(), scene = cleanText(body.scene, 40);
+      const r = await db.prepare('INSERT INTO comments (project_id, user_id, author, scene, text, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(p.id, u.id, u.name || u.email, scene, text, now).run();
+      return json({ comment: { id: r.meta.last_row_id, author: u.name || u.email, scene, text, resolved: false, created_at: now, mine: true } });
+    }
+    const c = await db.prepare('SELECT id, user_id FROM comments WHERE id = ? AND project_id = ?').bind(Number(m[2]), p.id).first();
+    if (!c) return fail('not_found', 404);
+    if (m[3] === 'delete') {
+      if (c.user_id !== u.id && a.role !== 'owner') return fail('owner_only', 403);
+      await db.prepare('DELETE FROM comments WHERE id = ?').bind(c.id).run();
+      return json({ ok: true });
+    }
+    if (c.user_id !== u.id && !canEdit(a)) return fail('read_only', 403);
+    await db.prepare('UPDATE comments SET resolved = ? WHERE id = ?').bind(body.resolved === false ? 0 : 1, c.id).run();
+    return json({ ok: true });
+  }
+
+  // ---- Plans: upgrade to Pro through PayFast, or cancel ----
+  if (path === '/api/billing/checkout' && post) {
+    const cfg = payfastConfig(env);
+    if (!cfg) return fail('payments_unavailable', 503);
+    if (!PLANS[body.plan]) return fail('bad_request', 400);
+    if (u.plan === 'pro') return fail('already_pro', 400);
+    const orderId = 'DB' + hex(crypto.getRandomValues(new Uint8Array(8)));
+    await db.prepare('INSERT INTO orders (id, user_id, plan, created_at) VALUES (?, ?, ?, ?)').bind(orderId, u.id, body.plan, Date.now()).run();
+    return json(buildCheckout({ cfg, user: u, orderId, planKey: body.plan, origin: url.origin }));
+  }
+  if (path === '/api/billing/cancel' && post) {
+    const cfg = payfastConfig(env);
+    if (!cfg) return fail('payments_unavailable', 503);
+    if (u.plan !== 'pro' || !u.pf_token) return fail('bad_request', 400);
+    if (!(await cancelSubscription(cfg, u.pf_token))) return fail('cancel_failed', 502);
+    await db.prepare("UPDATE users SET plan = 'free', plan_period = NULL, pf_token = NULL WHERE id = ?").bind(u.id).run();
+    return json({ ok: true });
+  }
+
   // ---- Per-user documents (e.g. the crew planner, which spans all projects) ----
   let um = path.match(/^\/api\/me\/docs\/([a-z]+)$/);
   if (um) {
@@ -409,11 +558,11 @@ async function api(request, env, url) {
 
   // ---- Crew planner: what it needs from every project in one trip ----
   if (path === '/api/planner' && !post) {
-    const projects = (await db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC LIMIT 200').bind(u.id).all()).results;
+    const projects = (await allProjects(db, u)).slice(0, 200);
     const out = [];
-    for (const p of projects) {
+    for (const { p, role } of projects) {
       const docs = (await db.prepare("SELECT kind, data FROM docs WHERE project_id = ? AND kind IN ('script', 'breakdown', 'schedule', 'contacts')").bind(p.id).all()).results;
-      out.push({ ...publicProject(p), docs: Object.fromEntries(docs.map((d) => [d.kind, JSON.parse(d.data)])) });
+      out.push({ ...publicProject(p, role), docs: Object.fromEntries(docs.map((d) => [d.kind, JSON.parse(d.data)])) });
     }
     return json({ projects: out });
   }
@@ -421,8 +570,10 @@ async function api(request, env, url) {
   // ---- Email a call sheet to people in the project's Cast & crew list ----
   m = path.match(/^\/api\/projects\/(\d+)\/email$/);
   if (m && post) {
-    const p = await ownProject(db, u.id, Number(m[1]));
-    if (!p) return fail('not_found', 404);
+    const a = await accessProject(db, u, Number(m[1]));
+    if (!a) return fail('not_found', 404);
+    if (!canEdit(a)) return fail('read_only', 403);
+    const p = a.p;
     const from = env.MAIL_FROM;
     if (!from || (!env.EMAIL && !env.RESEND_API_KEY)) return fail('email_unavailable', 503);
     const crow = await db.prepare("SELECT data FROM docs WHERE project_id = ? AND kind = 'contacts'").bind(p.id).first();

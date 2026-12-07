@@ -5,11 +5,13 @@ Working title "Draaiboek" (Afrikaans for screenplay); the name may still change.
 
 ## Stack (same pattern as Stroom/Stream)
 - Cloudflare Worker `draaiboek` (`src/worker.js`) answers `/api/*`; static files in `site/` (no build step, plain JS + CSS).
-- D1 database `draaiboek-db` (binding `DB`). Tables: users, sessions, attempts, projects, docs, settings.
+- D1 database `draaiboek-db` (binding `DB`). Tables: users, sessions, attempts, projects, docs, user_docs, members, comments, orders, settings.
 - R2 bucket `draaiboek-files` (binding `FILES`) for storyboard images, keys `p<projectId>/<random>.jpg`, served only to the project owner.
 - Scene elements in the script carry a permanent `id`; breakdown and shots point at scenes by that id.
 - Shot list and storyboard share the `shots` document. Cast & crew is the `contacts` document (people[]).
 - Per-user documents live in table `user_docs` (`/api/me/docs/<kind>`, kinds: planner). `/api/planner` returns every project's script/breakdown/schedule/contacts.
+- Access: `accessProject()` gives owner | editor | viewer (table `members`, keyed by invited email). Viewers read + comment only. Comments in table `comments`.
+- Plans: users.plan free|pro; Pro via PayFast (`src/payfast.js`, ported from Stroom, needs nodejs_compat) or OWNER_EMAIL. Free = 3 own projects, no sharing.
 - Email (`/api/projects/:id/email`): optional secrets MAIL_FROM + RESEND_API_KEY, or a `send_email` binding named EMAIL. Only emails people in that project's contacts.
 - Each project module stores ONE JSON document in `docs` (kind = script | breakdown | shots | storyboard | schedule | callsheets | budget | contacts), with optimistic version locking.
 - Code and API names are English. All UI text lives in `site/js/i18n.js` in English AND Afrikaans: add every key in both. Keep the humour light and tasteful.

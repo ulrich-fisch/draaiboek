@@ -40,7 +40,7 @@
       show(Store.mode === 'local' ? 'saved_local' : 'saved', 'ok');
       return s.data;
     };
-    s.changed = () => { s.dirty = true; show('unsaved', 'warn'); clearTimeout(s.timer); s.timer = setTimeout(s.save, 900); };
+    s.changed = () => { if (window.App && App.readOnly) return; s.dirty = true; show('unsaved', 'warn'); clearTimeout(s.timer); s.timer = setTimeout(s.save, 900); };
     s.save = async () => {
       if (s.saving) { clearTimeout(s.timer); s.timer = setTimeout(s.save, 600); return; }
       if (!s.dirty) return;

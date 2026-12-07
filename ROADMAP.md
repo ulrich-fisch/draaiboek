@@ -35,6 +35,18 @@
 - Crew planner (like Float): one timeline across all projects; automatic bookings from shoot days + Cast & crew,
   manual bookings (shoot/prep/hold/unavailable) incl. gear, clash detection; stored in per-user doc `planner`
 
-## Phase 5: collaboration + business
-- Share projects with team members (roles), comments, revision colours, real page-accurate pagination
-- Plans and PayFast payments (like Stroom); link with Stroom/Stream Cinema Club creators
+## Phase 5: teams, plans, comments, revisions, page breaks (DONE)
+- Share a project by email as "can edit" or "can view & comment"; invites work before the person signs up;
+  shared projects appear on their dashboard; viewers get a read-only workspace; members can leave
+- Comments per scene in the script editor (viewers can comment), resolve/reopen, counts on scenes
+- Revision colours (Blue, Pink, Yellow ... Cherry): start a revision, changed lines get * in the margin,
+  printed pages show the revision and date
+- Page breaks measured from the real page layout (A4/Letter), keeps character names with their dialogue;
+  exact page count on the project card
+- Plans: Free (3 projects) and Pro (unlimited projects, team sharing, emailing call sheets). PayFast subscription
+  (monthly with 14-day trial, or annual), ITN activation, cancel. PRICES ARE PLACEHOLDERS (R99 / R990) in
+  src/payfast.js. OWNER_EMAIL secret makes the owner account Pro for free.
+
+## Later
+- Link with Stroom / Stream (Cinema Club creators)
+- Changes from Ulrich after testing

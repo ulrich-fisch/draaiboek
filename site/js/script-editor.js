@@ -12,10 +12,11 @@
   const FDX_TYPES = { 'Scene Heading': 'scene', Action: 'action', Character: 'character', Parenthetical: 'parenthetical', Dialogue: 'dialogue', Transition: 'transition', Shot: 'shot', General: 'action' };
   const FDX_NAMES = Object.fromEntries(Object.entries(FDX_TYPES).filter(([k]) => k !== 'General').map(([k, v]) => [v, k]));
   const h = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
-  const blankDoc = () => ({ titlePage: { title: '', credit: '', author: '', source: '', draft: '', contact: '' }, elements: [{ t: 'scene', x: '' }], settings: { paper: 'a4', numbers: false, bold: true } });
+  const blankDoc = () => ({ titlePage: { title: '', credit: '', author: '', source: '', draft: '', contact: '' }, elements: [{ t: 'scene', x: '' }], settings: { paper: 'a4', numbers: false, bold: true, breaks: true, marks: true }, revision: null });
 
   function mount(root, opts) {
     const { projectId, project } = opts;
+    const readOnly = !!opts.readOnly;
     let doc = blankDoc();
     let version = 0;
     let undo = [], redo = [], lastSnap = 0;
@@ -48,6 +49,11 @@
                   <select class="se-paper-size"><option value="a4">A4</option><option value="letter">US Letter</option></select></label>
                 <label class="row"><input type="checkbox" class="se-numbers"> <span data-i18n="scene_numbers"></span></label>
                 <label class="row"><input type="checkbox" class="se-bold"> <span data-i18n="bold_scenes"></span></label>
+                <label class="row"><input type="checkbox" class="se-breaks"> <span data-i18n="page_breaks"></span></label>
+                <hr>
+                <div class="row"><span data-i18n="rev"></span> <b class="se-rev-name"></b></div>
+                <label class="row"><input type="checkbox" class="se-marks"> <span data-i18n="rev_marks"></span></label>
+                <button class="se-rev-start" data-i18n="rev_start"></button>
               </div>
             </div>
             <button class="btn ghost se-help" data-i18n="help"></button>
@@ -60,11 +66,11 @@
           <button class="btn small ghost se-c-keep" data-i18n="conflict_keep"></button></div>
         <div class="se-body">
           <aside class="se-side">
-            <div class="se-tabs"><button class="on" data-tab="scenes" data-i18n="scenes_panel"></button><button data-tab="chars" data-i18n="characters_panel"></button></div>
+            <div class="se-tabs"><button class="on" data-tab="scenes" data-i18n="scenes_panel"></button><button data-tab="chars" data-i18n="characters_panel"></button><button data-tab="comments"><span data-i18n="comments"></span> <span class="cm-count"></span></button></div>
             <div class="se-list"></div>
           </aside>
           <div class="se-scroll">
-            <div class="se-paper-wrap"><div class="se-paper" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true"></div></div>
+            <div class="se-paper-wrap"><div class="se-paper" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true"></div><div class="pb-layer" aria-hidden="true"></div></div>
             <div class="se-ac" hidden></div>
           </div>
         </div>
@@ -103,6 +109,10 @@
       paper.classList.toggle('numbers', !!s.numbers);
       paper.classList.toggle('bold-scenes', s.bold !== false);
       paper.classList.toggle('letter', s.paper === 'letter');
+      paper.classList.toggle('marks', s.marks !== false && !!doc.revision);
+      $('.se-breaks').checked = s.breaks !== false;
+      $('.se-marks').checked = s.marks !== false;
+      $('.se-rev-name').textContent = revLabel();
       $('.se-paper-size').value = s.paper || 'a4';
       $('.se-numbers').checked = !!s.numbers;
       $('.se-bold').checked = s.bold !== false;
@@ -418,7 +428,9 @@
       known = st.characters.map((c) => c.name);
       paper.classList.toggle('blank', doc.elements.length === 1 && !doc.elements[0].x);
       if (blocks()[0]) blocks()[0].dataset.ph = doc.elements[0].t === 'scene' ? 'INT. / EXT. / BINNE. / BUITE.' : t('placeholder_start');
-      $('.se-foot').textContent = [st.scenes === 1 ? t('scene1') : t('scenes', { n: st.scenes }), t('est_pages', { n: Fountain.fmtPages(st.pages) }), t('words', { n: st.words.toLocaleString() })].join('  ·  ');
+      markRevisions();
+      const pages = paginate();
+      $('.se-foot').textContent = [st.scenes === 1 ? t('scene1') : t('scenes', { n: st.scenes }), pages ? (pages === 1 ? t('page1') : t('pages', { n: pages })) : t('est_pages', { n: Fountain.fmtPages(st.pages) }), t('words', { n: st.words.toLocaleString() }), doc.revision ? revLabel() : ''].filter(Boolean).join('  ·  ');
       drawList(st);
       if (opts.onStats) opts.onStats(st);
     }
@@ -432,10 +444,14 @@
           const b = h('button', 'se-item');
           b.dataset.i = i;
           b.append(h('span', 'num', n), h('span', 'txt', el.x.toUpperCase() || '—'));
+          const open = comments.filter((c) => c.scene === el.id && !c.resolved).length;
+          if (open) b.append(h('span', 'cm-badge', '💬 ' + open));
           b.addEventListener('click', () => { paper.focus(); setCaret(i, 0); blocks()[i].scrollIntoView({ block: 'start' }); });
           list.appendChild(b);
         });
         if (!n) list.appendChild(h('p', 'muted small pad', t('no_scenes')));
+      } else if (tab === 'comments') {
+        drawComments();
       } else {
         st.characters.forEach((c) => {
           const b = h('div', 'se-item static');
@@ -445,6 +461,7 @@
       }
     }
     function markCurrentScene(i) {
+      if (tab === 'comments') { const id = sceneIdAt(i); if (id !== cmScene) { cmScene = id; drawComments(); } }
       let s = -1;
       for (let k = i; k >= 0; k--) if (doc.elements[k] && doc.elements[k].t === 'scene') { s = k; break; }
       list.querySelectorAll('.se-item').forEach((b) => b.classList.toggle('on', Number(b.dataset.i) === s));
@@ -452,13 +469,114 @@
     root.querySelectorAll('.se-tabs button').forEach((b) => b.addEventListener('click', () => {
       tab = b.dataset.tab;
       root.querySelectorAll('.se-tabs button').forEach((x) => x.classList.toggle('on', x === b));
+      if (tab === 'comments') { const c = caret() || lastCaret; cmScene = sceneIdAt(c ? c.i : 0); loadComments(); }
       if (lastStats) drawList(lastStats);
     }));
+
+    // ---------- Revisions (industry colours: White, Blue, Pink, Yellow, Green, Goldenrod, Buff, Salmon, Cherry) ----------
+    const REV_HEX = ['#ffffff', '#bfdbfe', '#fbcfe8', '#fef08a', '#bbf7d0', '#fcd34d', '#f5deb3', '#fdba74', '#fca5a5'];
+    const fnv = (str) => { let x = 0x811c9dc5; for (let i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 0x01000193); } return (x >>> 0).toString(36); };
+    const elHash = (el) => fnv(el.t + '|' + el.x);
+    function revLabel() {
+      if (!doc.revision) return t('rev_none');
+      const c = t('rev_c' + (doc.revision.n % 9));
+      return t('rev_label', { c, d: doc.revision.date || '' });
+    }
+    function markRevisions() {
+      const on = !!doc.revision && doc.settings.marks !== false;
+      const base = on ? new Set(doc.revision.base || []) : null;
+      [...blocks()].forEach((b, i) => { const el = doc.elements[i]; b.classList.toggle('revised', !!(on && el && el.x.trim() && !base.has(elHash(el)))); });
+    }
+    function startRevision() {
+      const n = doc.revision ? doc.revision.n + 1 : 1;
+      const today = new Date();
+      const date = `${today.getDate()}/${today.getMonth() + 1}/${today.getFullYear()}`;
+      App.dialog(t('rev_start'), h('p', '', t('rev_start_confirm', { c: t('rev_c' + (n % 9)) })), t('rev_start'), () => {
+        syncAll();
+        doc.revision = { n, date, base: doc.elements.map(elHash) };
+        applySettings(); changed();
+      });
+    }
+
+    // ---------- Page breaks, measured from the real layout (same sizes as the printed page) ----------
+    const pbLayer = $('.pb-layer');
+    let exactPages = 0;
+    function paginate() {
+      pbLayer.innerHTML = '';
+      const bs = [...blocks()];
+      if (!bs.length || !paper.offsetHeight) { exactPages = 0; return 0; }
+      const H = (doc.settings.paper === 'letter' ? 9 : 9.69) * 96; // printable height between 1in margins
+      const start = paper.offsetTop + 96;
+      let pageStart = start, page = 1, first = 0;
+      const show = doc.settings.breaks !== false;
+      for (let i = 0; i < bs.length; i++) {
+        const b = bs[i];
+        const bottom = b.offsetTop + b.offsetHeight;
+        if (bottom - pageStart > H && i > first) {
+          // Don't leave a scene heading, character name or parenthetical alone at the bottom of a page
+          let k = i;
+          while (k - 1 > first && ['scene', 'character', 'parenthetical'].includes(bs[k - 1].dataset.t)) k--;
+          if (bs[i].dataset.t === 'dialogue' || bs[i].dataset.t === 'parenthetical') { while (k - 1 > first && bs[k].dataset.t !== 'character' && ['dialogue', 'parenthetical'].includes(bs[k].dataset.t)) k--; if (bs[k - 1] && bs[k - 1].dataset.t === 'character' && k - 1 > first) k--; }
+          i = k; page++; first = k; pageStart = bs[k].offsetTop;
+          if (show) { const m = h('div', 'pb-mark'); m.style.top = (bs[k].offsetTop - 9) + 'px'; m.appendChild(h('span', '', page + '.')); pbLayer.appendChild(m); }
+        }
+      }
+      exactPages = page;
+      return page;
+    }
+
+    // ---------- Comments (team notes per scene; viewers can comment too) ----------
+    let comments = [], cmScene = null, cmMode = 'scene';
+    const sceneIdAt = (i) => { for (let k = i; k >= 0; k--) if (doc.elements[k] && doc.elements[k].t === 'scene') return doc.elements[k].id || null; return null; };
+    const sceneName = (id) => { const i = doc.elements.findIndex((e) => e.id === id); if (i < 0) return t('cm_before_scenes'); const n = doc.elements.slice(0, i + 1).filter((e) => e.t === 'scene').length; return `${n}. ${doc.elements[i].x.toUpperCase()}`; };
+    async function loadComments() {
+      try { comments = await Store.comments(projectId); } catch (e) { comments = []; }
+      updateCmCount(); if (lastStats && tab !== 'chars') drawList(lastStats);
+    }
+    function updateCmCount() { const n = comments.filter((c) => !c.resolved).length; $('.cm-count').textContent = n ? n : ''; }
+    function drawComments() {
+      list.innerHTML = '';
+      const seg = h('div', 'seg cm-seg');
+      [['scene', 'cm_scene'], ['all', 'cm_all']].forEach(([k, l]) => { const b = h('button', cmMode === k ? 'on' : '', t(l)); b.onclick = () => { cmMode = k; drawComments(); }; seg.appendChild(b); });
+      list.appendChild(seg);
+      if (cmMode === 'scene') list.appendChild(h('div', 'cm-where', cmScene ? sceneName(cmScene) : t('cm_before_scenes')));
+      const shown = comments.filter((c) => cmMode === 'all' || (c.scene || null) === (cmScene || null) || (!c.scene && !cmScene));
+      if (!shown.length) list.appendChild(h('p', 'muted small pad', cmMode === 'all' ? t('cm_none_all') : t('cm_none')));
+      shown.slice().reverse().forEach((c) => {
+        const d = h('div', 'cm' + (c.resolved ? ' resolved' : ''));
+        const head = h('div', 'cm-head');
+        head.append(h('b', '', c.author), h('small', 'muted', I18N.fmtDate(c.created_at)));
+        d.appendChild(head);
+        if (cmMode === 'all' && c.scene) { const sc = h('button', 'link small', sceneName(c.scene)); sc.onclick = () => { const i = doc.elements.findIndex((e) => e.id === c.scene); if (i >= 0) { paper.focus(); setCaret(i, 0); } }; d.appendChild(sc); }
+        d.appendChild(h('div', 'cm-text', c.text));
+        const act = h('div', 'cm-act');
+        const res = h('button', 'link small', c.resolved ? t('cm_reopen') : t('cm_resolve'));
+        res.onclick = async () => { try { await Store.resolveComment(projectId, c.id, !c.resolved); c.resolved = !c.resolved; updateCmCount(); drawComments(); } catch (e) { Production.toast(Production.errText(e)); } };
+        act.appendChild(res);
+        if (c.mine || opts.project.role === 'owner') { const del = h('button', 'link small danger-text', t('delete')); del.onclick = async () => { try { await Store.deleteComment(projectId, c.id); comments = comments.filter((x) => x !== c); updateCmCount(); drawComments(); } catch (e) { Production.toast(Production.errText(e)); } }; act.appendChild(del); }
+        d.appendChild(act);
+        list.appendChild(d);
+      });
+      const box = h('div', 'cm-new');
+      const ta = h('textarea'); ta.rows = 3; ta.placeholder = t('cm_ph'); ta.maxLength = 2000;
+      const add = h('button', 'btn small', t('cm_add'));
+      add.onclick = async () => {
+        if (!ta.value.trim()) return;
+        add.disabled = true;
+        try { const c = await Store.addComment(projectId, cmMode === 'scene' ? cmScene || '' : cmScene || '', ta.value.trim()); comments.push(c); ta.value = ''; updateCmCount(); drawComments(); }
+        catch (e) { Production.toast(Production.errText(e)); }
+        add.disabled = false;
+      };
+      ta.onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) add.click(); };
+      box.append(ta, add);
+      list.appendChild(box);
+    }
 
     // ---------- Saving ----------
     let lastStatus = ['saving', ''];
     function setStatus(key, cls) { lastStatus = [key, cls]; status.textContent = t(key); status.className = 'se-status ' + (cls || ''); }
     function changed(full = true) {
+      if (readOnly) { refresh(); return; }
       dirty = true;
       if (full) refresh(); else refresh();
       setStatus('unsaved', 'warn');
@@ -475,7 +593,7 @@
       ensureIds();
       const st = Fountain.stats(doc);
       try {
-        const r = await Store.saveDoc(projectId, 'script', doc, version, { pages: st.pages, scenes: st.scenes }, force === true);
+        const r = await Store.saveDoc(projectId, 'script', doc, version, { pages: exactPages || st.pages, scenes: st.scenes }, force === true);
         version = r.version;
         try { localStorage.removeItem(backupKey); } catch (e) { /* ignore */ }
         if (!dirty) setStatus(Store.mode === 'local' ? 'saved_local' : 'saved', 'ok');
@@ -506,6 +624,9 @@
     $('.se-paper-size').addEventListener('change', (e) => { doc.settings.paper = e.target.value; applySettings(); changed(); });
     $('.se-numbers').addEventListener('change', (e) => { doc.settings.numbers = e.target.checked; applySettings(); changed(); });
     $('.se-bold').addEventListener('change', (e) => { doc.settings.bold = e.target.checked; applySettings(); changed(); });
+    $('.se-breaks').addEventListener('change', (e) => { doc.settings.breaks = e.target.checked; applySettings(); changed(); });
+    $('.se-marks').addEventListener('change', (e) => { doc.settings.marks = e.target.checked; applySettings(); changed(); });
+    $('.se-rev-start').addEventListener('click', () => { setMenu.hidden = true; if (!readOnly) startRevision(); });
     ioMenu.addEventListener('click', (e) => {
       const act = e.target.dataset.act; if (!act) return;
       ioMenu.hidden = true;
@@ -575,7 +696,8 @@
     // ---------- PDF / print ----------
     function printScript() {
       const tp = doc.titlePage;
-      const pr = h('div', 'print-root' + (doc.settings.numbers ? ' numbers' : '') + (doc.settings.bold !== false ? ' bold-scenes' : ''));
+      const pr = h('div', 'print-root' + (doc.settings.numbers ? ' numbers' : '') + (doc.settings.bold !== false ? ' bold-scenes' : '') + (doc.revision && doc.settings.marks !== false ? ' marks' : ''));
+      const base = doc.revision ? new Set(doc.revision.base || []) : null;
       if (tp.title || project.title) {
         const page = h('section', 'print-title');
         const mid = h('div', 'pt-mid');
@@ -590,9 +712,9 @@
         pr.appendChild(page);
       }
       const body = h('section', 'print-body');
-      doc.elements.forEach((el) => { if (el.x.trim() || el.t === 'action') { const d = h('div', 'el el-' + el.t, el.x); body.appendChild(d); } });
+      doc.elements.forEach((el) => { if (el.x.trim() || el.t === 'action') { const d = h('div', 'el el-' + el.t + (base && el.x.trim() && !base.has(elHash(el)) ? ' revised' : ''), el.x); body.appendChild(d); } });
       pr.appendChild(body);
-      const style = h('style', '', `@page { size: ${doc.settings.paper === 'letter' ? 'letter' : 'A4'}; margin: 1in 1in 1in 1.5in; @top-right { content: counter(page) "."; font-family: 'Courier Prime', 'Courier New', monospace; font-size: 12pt; } } @page :first { counter-reset: page 0; @top-right { content: none; } }`);
+      const style = h('style', '', `@page { size: ${doc.settings.paper === 'letter' ? 'letter' : 'A4'}; margin: 1in 1in 1in 1.5in; @top-right { content: counter(page) "."; font-family: 'Courier Prime', 'Courier New', monospace; font-size: 12pt; }${doc.revision ? ` @top-left { content: "${revLabel().replace(/["\\]/g, '')}"; font-family: 'Courier Prime', 'Courier New', monospace; font-size: 10pt; }` : ''} } @page :first { counter-reset: page 0; @top-right { content: none; } }`);
       document.head.appendChild(style);
       document.body.appendChild(pr);
       document.body.classList.add('printing');
@@ -607,7 +729,8 @@
       const base = blankDoc();
       if (!d || typeof d !== 'object') return base;
       const els = Array.isArray(d.elements) ? d.elements.filter((e) => e && ORDER.includes(e.t)).map((e) => (e.id ? { t: e.t, x: String(e.x || ''), id: String(e.id) } : { t: e.t, x: String(e.x || '') })) : [];
-      return { titlePage: { ...base.titlePage, ...(d.titlePage || {}) }, elements: els.length ? els : base.elements, settings: { ...base.settings, ...(d.settings || {}) } };
+      const rev = d.revision && typeof d.revision === 'object' ? { n: Number(d.revision.n) || 1, date: String(d.revision.date || ''), base: Array.isArray(d.revision.base) ? d.revision.base.map(String) : [] } : null;
+      return { titlePage: { ...base.titlePage, ...(d.titlePage || {}) }, elements: els.length ? els : base.elements, settings: { ...base.settings, ...(d.settings || {}) }, revision: rev };
     }
     (async () => {
       setStatus('saving');
@@ -623,8 +746,9 @@
       if (!r && !backup) { setStatus('err_network', 'bad'); }
       renderAll();
       if (dirty) { setStatus('unsaved', 'warn'); save(); } else setStatus(Store.mode === 'local' ? 'saved_local' : 'saved', 'ok');
-      paper.focus();
-      setCaret(doc.elements.length - 1, doc.elements[doc.elements.length - 1].x.length);
+      if (readOnly) { paper.contentEditable = 'false'; root.querySelector('.se').classList.add('readonly'); }
+      else { paper.focus(); setCaret(doc.elements.length - 1, doc.elements[doc.elements.length - 1].x.length); }
+      loadComments();
     })();
 
     return {
