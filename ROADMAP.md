@@ -47,6 +47,11 @@
   (monthly with 14-day trial, or annual), ITN activation, cancel. PRICES ARE PLACEHOLDERS (R99 / R990) in
   src/payfast.js. OWNER_EMAIL secret makes the owner account Pro for free.
 
+## Crew planner redesign (Float-style)
+- Light timeline: people grouped by department with avatars and days booked, bookings as bars spanning days,
+  stacked when they overlap, Days / Weeks / Months zoom, People / Projects views, project filter, search,
+  drag across a row to book, drag a booking to move it or its edge to resize, today line, clash outlines
+
 ## Later
 - Link with Stroom / Stream (Cinema Club creators)
 - Changes from Ulrich after testing
