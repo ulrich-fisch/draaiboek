@@ -56,7 +56,7 @@
     </section>
     <h2 class="sec" data-i18n="l_feats"></h2>
     <div class="feats" id="feats"></div>
-    <footer>© <span id="yr"></span> Fischbowl Productions · <span data-i18n="l_made"></span></footer>
+    <footer>© <span id="yr"></span> Fischbowl Productions · <span data-i18n="l_made"></span> · <a href="privacy.html" id="pv"></a></footer>
   </div>
   <script src="js/i18n.js"></script>
   <script>
@@ -81,6 +81,7 @@
         const lg = I18N.lang;
         document.querySelectorAll('[data-i18n]').forEach((e) => { if (L[lg][e.dataset.i18n]) e.textContent = L[lg][e.dataset.i18n]; });
         document.querySelectorAll('[data-i18n-html]').forEach((e) => { e.innerHTML = L[lg][e.dataset.i18nHtml]; });
+        document.getElementById('pv').textContent = I18N.t('privacy');
         const box = document.getElementById('feats'); box.innerHTML = '';
         F.forEach(([ic, key, txt, soon]) => {
           const d = document.createElement('div'); d.className = 'feat';

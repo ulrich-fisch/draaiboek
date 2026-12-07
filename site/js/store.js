@@ -82,6 +82,7 @@
     register: (b) => request('POST', '/api/register', b),
     login: (b) => request('POST', '/api/login', b),
     logout: () => request('POST', '/api/logout', {}),
+    deleteAccount: (password) => request('POST', '/api/me/delete', { password }),
     setLang: (lang) => (mode === 'server' ? request('POST', '/api/me/lang', { lang }).catch(() => {}) : Promise.resolve()),
     projects: () => request('GET', '/api/projects').then((r) => r.projects),
     createProject: (b) => request('POST', '/api/projects', b).then((r) => r.project),

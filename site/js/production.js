@@ -100,5 +100,37 @@
     setTimeout(() => d.remove(), 4000);
   }
 
-  window.Production = { toast, CATEGORIES, COLOR, newId, loadScenes, docSaver, printNode, shrinkImage, sceneLabel, pagesLabel, dayNight, h };
+  // Everything the schedule and call sheets need from the script + breakdown:
+  // scenes, synopsis per scene, cast per scene (speaking + tagged), and cast ID numbers (1 = in the most scenes)
+  async function loadPlanContext(projectId) {
+    const [scenes, bd] = await Promise.all([loadScenes(projectId), Store.loadDoc(projectId, 'breakdown').catch(() => ({ data: null }))]);
+    const bdScenes = (bd.data && bd.data.scenes) || {};
+    const byId = Object.fromEntries(scenes.map((sc) => [sc.id, sc]));
+    const castOf = (sc) => {
+      const tagged = (((bdScenes[sc.id] || {}).tags || {}).cast || []).map((n) => n.toUpperCase());
+      return [...new Set([...sc.chars, ...tagged])];
+    };
+    const count = {};
+    scenes.forEach((sc) => castOf(sc).forEach((n) => { count[n] = (count[n] || 0) + 1; }));
+    const castList = Object.keys(count).sort((a, b) => count[b] - count[a] || a.localeCompare(b)).map((name, i) => ({ id: i + 1, name, scenes: count[name] }));
+    const idOf = Object.fromEntries(castList.map((c) => [c.name, c.id]));
+    return {
+      scenes, byId, castList,
+      castOf,
+      castIds: (sc) => castOf(sc).map((n) => idOf[n]).sort((a, b) => a - b),
+      synopsis: (sc) => ((bdScenes[sc.id] || {}).synopsis || ''),
+      tagsOf: (sc) => ((bdScenes[sc.id] || {}).tags || {}),
+    };
+  }
+  // Strip colours used on every stripboard: INT day white, EXT day yellow, INT night blue, EXT night green
+  function stripClass(sc) {
+    const ext = /^(EXT|BUITE|EST|E\/I|EXT\.?\/INT|BUITE\.?\/BINNE)/.test(sc.ie || '');
+    const dn = dayNight(sc.time);
+    if (dn === 'D/N') return 'strip-dusk';
+    return (ext ? 'strip-ext' : 'strip-int') + (dn === 'N' ? '-night' : '-day');
+  }
+  const addDays = (iso, n) => { if (!iso) return ''; const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+  const fmtDay = (iso) => { if (!iso) return ''; try { return new Date(iso + 'T12:00:00').toLocaleDateString(I18N.lang === 'af' ? 'af-ZA' : 'en-ZA', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); } catch (e) { return iso; } };
+
+  window.Production = { toast, loadPlanContext, stripClass, addDays, fmtDay, CATEGORIES, COLOR, newId, loadScenes, docSaver, printNode, shrinkImage, sceneLabel, pagesLabel, dayNight, h };
 })();
