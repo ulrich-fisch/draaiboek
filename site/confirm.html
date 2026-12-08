@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Draaiboek: booking</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap">
+  <link rel="stylesheet" href="css/app.css">
+  <style>
+    .cf { min-height: 100vh; display: grid; place-items: center; padding: 20px; background: radial-gradient(ellipse at top, rgba(99, 102, 241, .18), transparent 60%); }
+    .cf-card { width: min(440px, 100%); background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 26px; }
+    .cf-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+    .cf-job { font-size: 22px; font-weight: 800; margin: 6px 0 2px; }
+    .cf-when { font-size: 16px; color: #cbd5e1; margin: 8px 0; }
+    .cf-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+    .cf-btns .btn { justify-content: center; padding: 13px; font-size: 15px; }
+    .yes { background: #16a34a; } .no { background: #dc2626; }
+    .cf-done { font-size: 18px; font-weight: 700; margin: 10px 0; }
+    textarea { width: 100%; margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <main class="cf">
+    <div class="cf-card">
+      <div class="cf-top"><a class="brand" href="./"><img src="favicon.svg" alt="" width="28" height="28"><span>Draaiboek</span></a><div class="lang" id="lang"></div></div>
+      <div id="body"><p class="muted">…</p></div>
+    </div>
+  </main>
+  <script src="js/i18n.js"></script>
+  <script>
+    (function () {
+      const L = {
+        en: { ask: '{o} would like to book you', yes: '✓ Accept', no: '✕ Decline', note: 'Add a note (optional)', thanks_yes: 'Thanks! You’re confirmed.', thanks_no: 'Thanks, we’ve let {o} know you can’t make it.',
+          already_yes: 'You confirmed this booking.', already_no: 'You declined this booking.', change: 'Changed your mind? You can still answer again below.', gone: 'This link doesn’t work any more. Please ask for a new one.', err: 'Something went wrong. Please try again.', hours: '{h} hours per day', pencil: 'Pencilled' },
+        af: { ask: '{o} wil jou bespreek', yes: '✓ Aanvaar', no: '✕ Weier', note: 'Voeg ’n nota by (opsioneel)', thanks_yes: 'Dankie! Jy is bevestig.', thanks_no: 'Dankie, ons het vir {o} laat weet jy kan nie.',
+          already_yes: 'Jy het hierdie bespreking bevestig.', already_no: 'Jy het hierdie bespreking geweier.', change: 'Van plan verander? Jy kan hieronder weer antwoord.', gone: 'Hierdie skakel werk nie meer nie. Vra asseblief vir ’n nuwe een.', err: 'Iets het skeefgeloop. Probeer asseblief weer.', hours: '{h} uur per dag', pencil: 'Gepotlood' },
+      };
+      const q = new URLSearchParams(location.search), token = (q.get('t') || '').replace(/[^a-f0-9]/g, ''), pre = q.get('a');
+      const box = document.getElementById('body');
+      let data = null, done = null;
+      const tr = (k, v) => { let s = L[I18N.lang][k]; for (const x in v || {}) s = s.replace('{' + x + '}', v[x]); return s; };
+      const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
+      const day = (s) => { try { return new Date(s + 'T12:00:00').toLocaleDateString(I18N.lang === 'af' ? 'af-ZA' : 'en-ZA', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' }); } catch (e) { return s; } };
+      async function answer(a, note) {
+        try {
+          const r = await fetch('/api/confirm/' + token, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ answer: a, note }) });
+          if (!r.ok) throw new Error();
+          done = a; data.status = a === 'yes' ? 'confirmed' : 'declined'; draw();
+        } catch (e) { alertMsg(tr('err')); }
+      }
+      function alertMsg(m) { const p = el('p', 'error', m); box.appendChild(p); }
+      function draw() {
+        box.innerHTML = '';
+        if (!data) { box.appendChild(el('p', 'muted', tr('gone'))); return; }
+        const i = data.info || {};
+        box.append(el('p', 'muted', tr('ask', { o: data.owner || '' }) + (data.name ? ', ' + data.name : '') + ':'), el('div', 'cf-job', i.label || ''));
+        if (i.sub) box.appendChild(el('div', 'muted', i.sub));
+        box.appendChild(el('div', 'cf-when', day(i.start) + (i.end && i.end !== i.start ? ' – ' + day(i.end) : '') + (i.hours ? ' · ' + tr('hours', { h: i.hours }) : '')));
+        if (i.note) box.appendChild(el('p', '', i.note));
+        if (done) box.appendChild(el('p', 'cf-done', done === 'yes' ? tr('thanks_yes') : tr('thanks_no', { o: data.owner || '' })));
+        else if (data.status !== 'pending') box.append(el('p', 'cf-done', data.status === 'confirmed' ? tr('already_yes') : tr('already_no')), el('p', 'muted small', tr('change')));
+        if (!done) {
+          const note = el('textarea'); note.rows = 2; note.placeholder = tr('note'); note.maxLength = 300;
+          const btns = el('div', 'cf-btns');
+          const y = el('button', 'btn yes', tr('yes')); const n = el('button', 'btn no', tr('no'));
+          y.onclick = () => { y.disabled = n.disabled = true; answer('yes', note.value); };
+          n.onclick = () => { y.disabled = n.disabled = true; answer('no', note.value); };
+          if (pre === 'yes') y.classList.add('pulse'); if (pre === 'no') n.classList.add('pulse');
+          btns.append(y, n); box.append(note, btns);
+        }
+        const sw = document.getElementById('lang'); sw.innerHTML = '';
+        ['en', 'af'].forEach((l) => { const b = el('button', l === I18N.lang ? 'on' : '', l.toUpperCase()); b.onclick = () => { I18N.setLang(l); draw(); }; sw.appendChild(b); });
+      }
+      (async () => {
+        try { const r = await fetch('/api/confirm/' + token); data = r.ok ? await r.json() : null; } catch (e) { data = null; }
+        draw();
+      })();
+    })();
+  </script>
+</body>
+</html>

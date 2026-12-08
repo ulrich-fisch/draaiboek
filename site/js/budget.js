@@ -200,5 +200,7 @@
     })();
     return { relabel() { I18N.apply(pane); if (saver.data) draw(); }, flush: () => saver.flush(), destroy() { saver.flush(); } };
   }
-  window.Budget = { mount };
+  // A fresh budget with the standard sections (also used when a planner job becomes a project)
+  const template = () => ({ contingency: 10, sections: TEMPLATE.flatMap(([g, keys]) => keys.map((k) => ({ id: Production.newId(), key: k, name: t('sec_' + k), group: g, lines: [] }))) });
+  window.Budget = { mount, template };
 })();

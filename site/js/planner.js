@@ -1,14 +1,17 @@
 // Draaiboek: crew planner, laid out like Float. Works with Draaiboek projects AND on its own.
 // - Draaiboek projects: crew are booked on every shoot day, cast on the days their character works (automatic).
 // - Planner jobs: light jobs that only live here (an edit, a corporate shoot...), no script needed.
-// - Team: your regular people, always shown, with hours per day; can be allowed to see this planner (Pro).
-// Per-user doc 'planner': { bookings: [{ id, person, project, job, kind, start, end, hours, note }],
-//   jobs: [{ id, name, client, color }], team: [{ id, name, role, email, capacity, share }], zoom, view, snapshot }
-// snapshot = what team members see (rows + bars only, no project data); refreshed whenever the owner opens the planner.
+// - Team: your regular people, always shown, with hours per day and rates; may see this planner / get a calendar link.
+// - Pencil -> confirm: bookings are pencilled until confirmed; crew can accept/decline from a link (email or WhatsApp).
+// Per-user doc 'planner': { bookings: [{ id, person, project, job, kind, status, statusAt, start, end, hours, note }],
+//   jobs: [{ id, name, client, color }], team: [{ id, name, role, email, phone, capacity, rate, unit, share, calToken }],
+//   paid: { 'YYYY-MM|personKey': true }, zoom, view, showCosts, snapshot }
+// snapshot = what team members (and their calendars) see: rows + bars only, no project data.
 (function () {
   const t = (k, v) => I18N.t(k, v);
-  const { h } = Production;
-  const TASKS = ['preprod', 'shoot', 'edit', 'colour', 'sound', 'travel', 'admin', 'hold', 'off'];
+  const { h, money } = Production;
+  const TASKS = ['preprod', 'shoot', 'edit', 'colour', 'sound', 'travel', 'admin', 'off'];
+  const STATUSES = ['pencil', 'pencil2', 'confirmed', 'declined'];
   const COLORS = ['#6366f1', '#0ea5e9', '#f59e0b', '#10b981', '#ec4899', '#8b5cf6', '#ef4444', '#14b8a6', '#eab308', '#f97316'];
   const ZOOM = { days: { w: 46, weeks: 5, step: 7 }, weeks: { w: 22, weeks: 13, step: 28 }, months: { w: 9, weeks: 52, step: 91 } };
   const GROUP_ORDER = ['team', 'cast', 'crew', 'extras', 'other'];
@@ -24,9 +27,25 @@
   const initials = (n) => String(n || '?').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
   const avColor = (key) => COLORS[[...String(key)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
   const loc = () => (I18N.lang === 'af' ? 'af-ZA' : 'en-ZA');
-  const task = (k) => (k === 'prep' ? 'preprod' : TASKS.includes(k) ? k : 'preprod');
-  const peopleCount = (n) => (n === 1 ? t('pl_one_person') : t('pl_people_count', { n }));
+  const task = (k) => (k === 'prep' || k === 'hold' ? 'preprod' : TASKS.includes(k) ? k : 'preprod');
+  const statusOf = (b) => (STATUSES.includes(b.status) ? b.status : b.kind === 'hold' ? 'pencil' : 'confirmed');
   const num = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.min(24, n) : 0; };
+  const rate = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const peopleCount = (n) => (n === 1 ? t('pl_one_person') : t('pl_people_count', { n }));
+  const randHex = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const fmtRange = (a, b) => Production.fmtDay(a) + (b && b !== a ? ' – ' + Production.fmtDay(b) : '');
+  // Billable days of a bar between two dates: shoot days (automatic) count every day; other bookings skip weekends
+  // unless the booking sits only on a weekend
+  function billableDays(bar, from, to) {
+    const s = bar.start < from ? from : bar.start, e = bar.end > to ? to : bar.end;
+    if (e < s) return 0;
+    let all = 0, wk = 0;
+    for (let d = s; d <= e; d = addDays(d, 1)) { all++; if (!isWeekend(d)) wk++; }
+    if (bar.auto) return all;
+    let anyWeekdayInBooking = false;
+    for (let d = bar.start; d <= bar.end; d = addDays(d, 1)) if (!isWeekend(d)) { anyWeekdayInBooking = true; break; }
+    return anyWeekdayInBooking ? wk : all;
+  }
 
   function mount(pane, opts = {}) {
     const shared = opts.shared || null; // owner id when viewing someone else's planner
@@ -39,6 +58,8 @@
           <div class="fl-nav"><button class="icon pl-prev" aria-label="◀">‹</button><b class="pl-range"></b><button class="icon pl-next" aria-label="▶">›</button></div>
           <div class="seg fl-zoom"><button data-z="days" data-i18n="pl_zoom_days"></button><button data-z="weeks" data-i18n="pl_zoom_weeks"></button><button data-z="months" data-i18n="pl_zoom_months"></button></div>
           <select class="fl-proj own"></select>
+          <button class="btn ghost small fl-costs own">R <span data-i18n="pl_show_costs"></span></button>
+          <button class="btn ghost small fl-report own">🧾 <span data-i18n="pl_cost_report"></span></button>
           <button class="btn ghost small fl-team own">👥 <span data-i18n="pl_team"></span></button>
           <button class="btn ghost small fl-job own">+ <span data-i18n="pl_add_job"></span></button>
           <button class="btn pl-add own">+ <span data-i18n="pl_add"></span></button>
@@ -52,7 +73,7 @@
     const body = pane.querySelector('.fl-body'), rangeEl = pane.querySelector('.pl-range'), clashEl = pane.querySelector('.pl-clash'), projSel = pane.querySelector('.fl-proj');
     const saver = shared ? null : Production.docSaver(null, 'planner', pane.querySelector('.se-status'), () => { buildAuto(); draw(); });
     let projects = [], auto = [], people = new Map(), byName = new Map(), start = monday(new Date()), search = '', filter = '', scrollLeft = null;
-    let sharedData = null, localView = { zoom: 'days', view: 'people' };
+    let sharedData = null, requests = {}, localView = { zoom: 'days', view: 'people' };
     const P = () => (saver ? saver.data : localView);
     const zoom = () => (ZOOM[P().zoom] ? P().zoom : 'days');
     const view = () => (!shared && P().view === 'projects' ? 'projects' : 'people');
@@ -69,15 +90,17 @@
       auto = []; people = new Map(); byName = new Map();
       const addPerson = (name, email, kind, role, extra) => {
         const k = email ? keyOf(name, email) : resolve(name); if (!k) return null;
-        if (!people.has(k)) people.set(k, { key: k, name: name || email, kinds: new Set(), roles: new Set(), team: false, capacity: DEFAULT_CAP });
+        if (!people.has(k)) people.set(k, { key: k, name: name || email, kinds: new Set(), roles: new Set(), team: false, capacity: DEFAULT_CAP, email: '', phone: '', rate: 0, unit: 'day' });
         const pp = people.get(k);
         if (name) byName.set(String(name).trim().toUpperCase(), k);
         if (kind) pp.kinds.add(kind);
         if (role) pp.roles.add(role);
-        if (extra) Object.assign(pp, extra);
+        if (email && !pp.email) pp.email = email;
+        if (extra) Object.entries(extra).forEach(([a, v]) => { if (v !== undefined && v !== '' && !(a === 'rate' && pp.team && pp.rate)) pp[a] = v; });
         return k;
       };
-      (P().team || []).forEach((m) => { if (m.name || m.email) addPerson(m.name, m.email, null, m.role, { team: true, capacity: num(m.capacity) || DEFAULT_CAP }); });
+      // Team first: their rates and hours win over what projects say
+      (P().team || []).forEach((m) => { if (m.name || m.email) addPerson(m.name, m.email, null, m.role, { team: true, capacity: num(m.capacity) || DEFAULT_CAP, phone: m.phone || '', rate: rate(m.rate), unit: m.unit === 'hour' ? 'hour' : 'day' }); });
       projects.forEach((p) => {
         const days = ((p.docs.schedule || {}).days || []).filter((d) => d.date);
         const crew = ((p.docs.contacts || {}).people || []).filter((x) => ['cast', 'crew', 'extras'].includes(x.kind) && (x.name || x.email));
@@ -86,7 +109,8 @@
         const bd = (p.docs.breakdown || {}).scenes || {};
         const castOf = (sc) => [...new Set([...sc.chars, ...((((bd[sc.id] || {}).tags || {}).cast) || []).map((n) => n.toUpperCase())])];
         crew.forEach((x) => {
-          const k = addPerson(x.name, x.email, x.kind, x.kind === 'cast' ? x.character : x.role);
+          const dayRate = x.per === 'day' ? rate(x.rate) : x.per === 'week' ? rate(x.rate) / 5 : 0;
+          const k = addPerson(x.name, x.email, x.kind, x.kind === 'cast' ? x.character : x.role, { phone: x.phone || undefined, rate: dayRate || undefined });
           days.forEach((d) => {
             const works = x.kind !== 'cast' || !x.character || (d.items || []).some((i) => i.k === 's' && byId[i.id] && castOf(byId[i.id]).includes(x.character));
             if (works) auto.push({ person: k, project: p.id, date: d.date, note: x.kind === 'cast' && x.character ? x.character : x.role || '' });
@@ -96,13 +120,14 @@
       (P().bookings || []).forEach((b) => addPerson(b.person, null, null, null));
     }
 
-    // Turn bookings into bars (consecutive shoot days of one project merge into one bar)
+    // ---------- Bars ----------
     function barLabel(b) {
       if (b.kind === 'off') return { label: t('bk_off'), sub: b.note || '' };
       if (b.project) return { label: titleOfProject(b.project) || t('pl_no_project'), sub: [t('bk_' + task(b.kind)), b.note].filter(Boolean).join(' · ') };
       if (b.job) { const j = jobOf(b.job); return { label: j ? j.name : t('pl_no_project'), sub: [t('bk_' + task(b.kind)), b.note].filter(Boolean).join(' · ') }; }
       return { label: b.note || t('bk_' + task(b.kind)), sub: b.note ? t('bk_' + task(b.kind)) : '' };
     }
+    const reqFor = (ref) => requests[ref] || null;
     function personBars(p, flt) {
       const out = [];
       const list = auto.filter((b) => b.person === p.key && (!flt || flt === 'p:' + b.project));
@@ -111,49 +136,73 @@
       groups.forEach((items, pid) => {
         const dates = [...new Set(items.map((b) => b.date))].sort();
         let s = dates[0], prev = dates[0];
-        const push = (a, z) => out.push({ start: a, end: z, kind: 'shoot', auto: true, hours: p.capacity, color: colorOfProject(pid), label: titleOfProject(pid), sub: items[0].note, link: pid });
+        const push = (a, z) => {
+          const ref = `a:${p.key}:${pid}:${a}:${z}`, rq = reqFor(ref);
+          out.push({ ref, start: a, end: z, kind: 'shoot', auto: true, hours: p.capacity, color: colorOfProject(pid), label: titleOfProject(pid), sub: items[0].note, link: pid,
+            status: rq && rq.status === 'declined' ? 'declined' : 'confirmed', reply: rq ? rq.status : null, person: p.name });
+        };
         for (let i = 1; i < dates.length; i++) { if (dayDiff(prev, dates[i]) !== 1) { push(s, prev); s = dates[i]; } prev = dates[i]; }
         if (s) push(s, prev);
       });
       (P().bookings || []).filter((b) => resolve(b.person) === p.key && (!flt || flt === (b.project ? 'p:' + b.project : b.job ? 'j:' + b.job : 'x'))).forEach((b) => {
-        const k = task(b.kind), hrs = num(b.hours) || p.capacity, lab = barLabel(b);
-        out.push({ id: b.id, start: b.start, end: b.end || b.start, kind: k, auto: false, hours: hrs, partial: hrs < p.capacity,
-          color: b.kind === 'off' ? '#94a3b8' : b.project ? colorOfProject(b.project) : b.job ? colorOfJob(b.job) : '#64748b', label: lab.label, sub: lab.sub });
+        const k = task(b.kind), hrs = num(b.hours) || p.capacity, lab = barLabel(b), rq = reqFor(b.id);
+        out.push({ id: b.id, ref: b.id, start: b.start, end: b.end || b.start, kind: k, auto: false, hours: hrs, partial: hrs < p.capacity, status: statusOf(b), reply: rq ? rq.status : null, person: p.name,
+          color: b.kind === 'off' ? '#94a3b8' : b.project ? colorOfProject(b.project) : b.job ? colorOfJob(b.job) : '#64748b', label: lab.label, sub: lab.sub, job: b.job, project: b.project });
       });
       return out;
     }
-
-    // People rows (shared view builds the same rows from the snapshot)
-    function peopleRows() {
-      if (shared) return ((sharedData && sharedData.snapshot && sharedData.snapshot.rows) || []).map((r, i) => ({ key: 'r' + i, name: r.name, sub: r.role || '', group: r.group || 'other', capacity: r.capacity || DEFAULT_CAP, color: r.color || avColor(r.name), bars: (r.bars || []).map((b) => ({ ...b, auto: true, readonly: true })) }));
-      const groupOf = (p) => (p.team ? 'team' : p.kinds.has('cast') ? 'cast' : p.kinds.has('crew') ? 'crew' : p.kinds.has('extras') ? 'extras' : 'other');
-      return [...people.values()].map((p) => ({ key: p.key, name: p.name, sub: [...p.roles].filter(Boolean).slice(0, 2).join(', ') || [...p.kinds].map((k) => t('ct_' + k)).join(', '), group: groupOf(p), capacity: p.capacity, color: avColor(p.key), bars: personBars(p, filter) }));
+    // Money for one bar between two dates (people need a rate in the Team list or in Cast & crew)
+    function costOf(bar, person, from, to) {
+      if (!person || !person.rate || bar.kind === 'off' || bar.status === 'declined') return 0;
+      const days = billableDays(bar, from || bar.start, to || bar.end);
+      const hrs = bar.hours || person.capacity;
+      return person.unit === 'hour' ? person.rate * hrs * days : person.rate * days * (hrs / person.capacity);
     }
-    // Days where someone has more hours than they have in a day, or is booked while unavailable
+
+    // People rows (the shared view builds the same rows from the snapshot)
+    function peopleRows() {
+      if (shared) return ((sharedData && sharedData.snapshot && sharedData.snapshot.rows) || []).map((r, i) => ({ key: r.key || 'r' + i, name: r.name, sub: r.role || '', group: r.group || 'other', capacity: r.capacity || DEFAULT_CAP, color: r.color || avColor(r.name), bars: (r.bars || []).map((b) => ({ ...b, auto: true, readonly: true })) }));
+      const groupOf = (p) => (p.team ? 'team' : p.kinds.has('cast') ? 'cast' : p.kinds.has('crew') ? 'crew' : p.kinds.has('extras') ? 'extras' : 'other');
+      return [...people.values()].map((p) => ({ key: p.key, name: p.name, person: p, sub: [...p.roles].filter(Boolean).slice(0, 2).join(', ') || [...p.kinds].map((k) => t('ct_' + k)).join(', '), group: groupOf(p), capacity: p.capacity, color: avColor(p.key), bars: personBars(p, filter) }));
+    }
     function overbooked(row) {
       const load = {}, off = {};
-      row.bars.forEach((b) => { for (let d = b.start; d <= b.end; d = addDays(d, 1)) { if (b.kind === 'off') off[d] = true; else load[d] = (load[d] || 0) + (b.hours || row.capacity); } });
+      row.bars.forEach((b) => { if (b.status === 'declined') return; for (let d = b.start; d <= b.end; d = addDays(d, 1)) { if (b.kind === 'off') off[d] = true; else load[d] = (load[d] || 0) + (b.hours || row.capacity); } });
       const out = new Set();
       Object.keys(load).forEach((d) => { if (load[d] > row.capacity + 0.01 || off[d]) out.add(d); });
       return out;
     }
-    function lanes(bars) { // stack overlapping bars, like Float
+    function lanes(bars) {
       const ends = [];
       bars.sort((a, b) => a.start.localeCompare(b.start) || b.end.localeCompare(a.end));
       bars.forEach((b) => { let l = ends.findIndex((e) => e < b.start); if (l < 0) { l = ends.length; ends.push(b.end); } else ends[l] = b.end; b.lane = l; });
       return Math.max(1, ends.length);
     }
 
-    // What team members get to see: rows and bars only (nothing from inside the projects)
+    // What team members and their calendars get: rows and bars only
     function publish() {
       if (!saver) return;
-      const sharing = (P().team || []).some((m) => m.share && m.email);
-      if (!sharing) { P().snapshot = null; return; }
+      const needed = (P().team || []).some((m) => (m.share && m.email) || m.calToken);
+      if (!needed) { P().snapshot = null; return; }
       const from = addDays(iso(new Date()), -31);
       const saved = filter; filter = '';
-      P().snapshot = { at: Date.now(), rows: peopleRows().map((r) => ({ name: r.name, role: r.sub, group: r.group, capacity: r.capacity, color: r.color,
-        bars: r.bars.filter((b) => b.end >= from).map((b) => ({ start: b.start, end: b.end, kind: b.kind, hours: b.hours, partial: !!b.partial, color: b.color, label: b.label, sub: b.sub })) })) };
+      P().snapshot = { at: Date.now(), rows: peopleRows().map((r) => ({ key: r.key, name: r.name, role: r.sub, group: r.group, capacity: r.capacity, color: r.color,
+        bars: r.bars.filter((b) => b.end >= from).map((b) => ({ ref: b.ref, start: b.start, end: b.end, kind: b.kind, hours: b.hours, partial: !!b.partial, color: b.color, label: b.label, sub: b.sub, status: b.status })) })) };
       filter = saved;
+    }
+
+    // Answers from crew: a confirmed/declined reply updates the pencilled booking
+    async function loadRequests() {
+      let list = [];
+      try { list = await Store.planRequests(); } catch (e) { list = []; }
+      requests = {};
+      list.slice().reverse().forEach((r) => { requests[r.ref] = { status: r.status, name: r.name, note: r.note, at: r.responded_at || r.created_at, email: r.email, token: r.token }; });
+      let touched = false;
+      (P().bookings || []).forEach((b) => {
+        const r = requests[b.id];
+        if (r && r.status !== 'pending' && r.at > (b.statusAt || 0) && statusOf(b) !== r.status) { b.status = r.status; b.statusAt = r.at; touched = true; }
+      });
+      return touched;
     }
 
     // ---------- Drawing ----------
@@ -164,6 +213,7 @@
       const first = iso(days[0]), last = iso(days[days.length - 1]), today = iso(new Date());
       pane.querySelectorAll('.fl-zoom button').forEach((b) => b.classList.toggle('on', b.dataset.z === zoom()));
       pane.querySelectorAll('.fl-view button').forEach((b) => b.classList.toggle('on', b.dataset.v === view()));
+      pane.querySelector('.fl-costs').classList.toggle('on', !!P().showCosts);
       rangeEl.textContent = `${days[0].toLocaleDateString(loc(), { day: 'numeric', month: 'short' })} – ${days[days.length - 1].toLocaleDateString(loc(), { day: 'numeric', month: 'short', year: 'numeric' })}`;
       if (!shared) {
         projSel.innerHTML = ''; projSel.appendChild(h('option', '', t('pl_all_projects'))).value = '';
@@ -181,7 +231,6 @@
       const wrap = h('div', 'fl');
       const tw = days.length * W;
 
-      // Header: months, then days (or week numbers when zoomed out)
       const head = h('div', 'fl-row fl-head');
       const corner = h('div', 'fl-left fl-corner');
       if (view() === 'people') {
@@ -222,28 +271,36 @@
         if (ti >= 0 && ti < days.length) { const l = h('div', 'fl-now'); l.style.left = (ti * W + W / 2) + 'px'; g.appendChild(l); }
         return g;
       };
-      const barEl = (b, clash, capacity) => {
+      const barEl = (b, clash, person) => {
         const s = b.start < first ? first : b.start, e = b.end > last ? last : b.end;
         if (e < first || s > last) return null;
         const left = dayDiff(first, s) * W, width = (dayDiff(s, e) + 1) * W;
-        const el = h('div', `fl-bar k-${b.kind}${b.auto ? ' auto' : ''}${b.partial ? ' partial' : ''}${clash ? ' clash' : ''}${b.readonly ? ' ro' : ''}`);
+        const st = b.status || 'confirmed';
+        const el = h('div', `fl-bar k-${b.kind} st-${st}${b.auto ? ' auto' : ''}${b.partial ? ' partial' : ''}${clash ? ' clash' : ''}${b.readonly ? ' ro' : ''}`);
         el.style.left = (left + 2) + 'px'; el.style.width = Math.max(4, width - 4) + 'px'; el.style.top = (6 + b.lane * 30) + 'px';
         el.style.setProperty('--c', b.color || '#64748b');
         const hrs = b.partial ? ' · ' + t('pl_hours_short', { h: b.hours }) : '';
-        if (width > 30) { el.appendChild(h('span', 'fl-bt', b.label)); if ((b.sub || hrs) && width > 80) el.appendChild(h('span', 'fl-bs', (b.sub || '') + hrs)); }
-        el.title = `${b.label}${b.sub ? ' · ' + b.sub : ''}${hrs}\n${Production.fmtDay(b.start)}${b.end !== b.start ? ' – ' + Production.fmtDay(b.end) : ''}${b.auto && !b.readonly ? '\n(' + t('pl_auto') + ')' : ''}${clash ? '\n⚠ ' + t('pl_overbooked') : ''}`;
+        const badge = b.reply === 'pending' ? '⏳' : b.reply === 'confirmed' ? '✓' : b.reply === 'declined' || st === 'declined' ? '✕' : st === 'pencil' || st === 'pencil2' ? '✎' : '';
+        if (width > 30) {
+          const top = h('span', 'fl-bt'); if (badge) top.appendChild(h('i', 'fl-badge', badge)); top.append(b.label);
+          el.appendChild(top);
+          if ((b.sub || hrs) && width > 80) el.appendChild(h('span', 'fl-bs', (b.sub || '') + hrs));
+        }
+        const cost = person ? costOf(b, person) : 0;
+        const stLine = b.reply === 'pending' ? t('st_waiting') : b.reply === 'confirmed' ? t('st_said_yes', { n: b.person || '' }) : b.reply === 'declined' ? t('st_said_no', { n: b.person || '' }) : t('st_' + st);
+        el.title = `${b.label}${b.sub ? ' · ' + b.sub : ''}${hrs}\n${fmtRange(b.start, b.end)}\n${stLine}${cost ? '\n' + money(cost) : ''}${b.auto && !b.readonly ? '\n(' + t('pl_auto') + ')' : ''}${clash ? '\n⚠ ' + t('pl_overbooked') : ''}`;
         if (b.readonly) return el;
         if (!b.auto) {
           el.appendChild(h('span', 'fl-grip l')); el.appendChild(h('span', 'fl-grip r'));
           el.addEventListener('pointerdown', (ev) => startBarDrag(ev, b, el, W));
-        } else el.onclick = () => { if (b.link) location.hash = `#/p/${b.link}/schedule`; };
+        } else el.onclick = () => autoDialog(b);
         return el;
       };
 
       if (view() === 'projects') drawProjects(wrap, grid, barEl, tw);
       else drawPeople(wrap, grid, barEl, rows, first, last, W, tw, days.length);
       body.appendChild(wrap);
-      body.appendChild(h('p', 'muted small fl-hint', shared ? t('pl_shared_note', { n: (sharedData && sharedData.owner) || '' }) : t('pl_drag_hint') + ' ' + t('pl_legend')));
+      body.appendChild(h('p', 'muted small fl-hint', shared ? t('pl_shared_note', { n: (sharedData && sharedData.owner) || '' }) : t('pl_drag_hint') + ' ✎ ' + t('st_pencil') + ' · ✓ ' + t('st_confirmed') + ' · ⏳ ' + t('st_waiting') + ' · ✕ ' + t('st_declined') + '. ' + t('pl_legend')));
       if (scrollLeft !== null) wrap.scrollLeft = scrollLeft;
       else { const ti = dayDiff(first, today); if (ti > 3) wrap.scrollLeft = (ti - 2) * W; }
     }
@@ -268,16 +325,21 @@
           const left = h('div', 'fl-left fl-person');
           const av = h('span', 'fl-av', initials(r.name)); av.style.background = r.color;
           const info = h('div', 'fl-info'); info.append(h('b', '', r.name), h('small', '', r.sub));
-          // Hours booked on weekdays in view, and how full that is (like Float's utilisation)
-          let hours = 0, capDays = 0;
-          for (let d = first; d <= last; d = addDays(d, 1)) if (!isWeekend(d)) capDays++;
-          r.bars.forEach((b) => { if (b.kind === 'off') return; for (let d = b.start < first ? first : b.start; d <= b.end && d <= last; d = addDays(d, 1)) if (!isWeekend(d)) hours += b.hours || r.capacity; });
-          const pct = capDays ? Math.round((hours / (capDays * r.capacity)) * 100) : 0;
-          const util = h('span', 'fl-util' + (over.size ? ' bad' : pct > 0 ? ' some' : ''), (over.size ? '⚠ ' : '') + t('pl_util', { h: Math.round(hours * 10) / 10, p: pct }));
-          left.append(av, info, util);
+          let pill;
+          if (P().showCosts && r.person) {
+            const sum = r.bars.reduce((a, b) => a + costOf(b, r.person, first, last), 0);
+            pill = h('span', 'fl-util' + (sum ? ' some' : ''), r.person.rate ? money(sum) : '—');
+          } else {
+            let hours = 0, capDays = 0;
+            for (let d = first; d <= last; d = addDays(d, 1)) if (!isWeekend(d)) capDays++;
+            r.bars.forEach((b) => { if (b.kind === 'off' || b.status === 'declined') return; for (let d = b.start < first ? first : b.start; d <= b.end && d <= last; d = addDays(d, 1)) if (!isWeekend(d)) hours += b.hours || r.capacity; });
+            const pct = capDays ? Math.round((hours / (capDays * r.capacity)) * 100) : 0;
+            pill = h('span', 'fl-util' + (over.size ? ' bad' : pct > 0 ? ' some' : ''), (over.size ? '⚠ ' : '') + t('pl_util', { h: Math.round(hours * 10) / 10, p: pct }));
+          }
+          left.append(av, info, pill);
           const lane = h('div', 'fl-tl fl-lane' + (shared ? ' ro' : '')); lane.style.width = tw + 'px';
           lane.appendChild(grid(height));
-          r.bars.forEach((b) => { const hit = [...over].some((d) => d >= b.start && d <= b.end); const el = barEl(b, hit, r.capacity); if (el) lane.appendChild(el); });
+          r.bars.forEach((b) => { const hit = b.status !== 'declined' && [...over].some((d) => d >= b.start && d <= b.end); const el = barEl(b, hit, r.person); if (el) lane.appendChild(el); });
           if (!shared) lane.addEventListener('pointerdown', (ev) => { if (ev.target.closest('.fl-bar')) return; startCreateDrag(ev, lane, r.name, first, W, nDays); });
           row.append(left, lane);
           wrap.appendChild(row);
@@ -299,7 +361,13 @@
       section(t('pl_dr_projects'), projRows);
       section(t('pl_jobs'), jobRows);
     }
-    function rowShell(title, sub, color, onClick, bars, grid, barEl, tw, sq) {
+    // Total crew cost of a project or job (all its bars, every person)
+    function totalCost(match) {
+      let sum = 0;
+      people.forEach((p) => personBars(p, '').forEach((b) => { if (match(b)) sum += costOf(b, p); }));
+      return sum;
+    }
+    function rowShell(title, sub, color, onClick, bars, grid, barEl, tw) {
       const nl = lanes(bars);
       const height = Math.max(48, 12 + nl * 30);
       const row = h('div', 'fl-row'); row.style.height = height + 'px';
@@ -318,24 +386,26 @@
       const crewN = new Set(auto.filter((b) => b.project === p.id).map((b) => b.person)).size;
       const bars = [];
       let s = days[0], prev = days[0];
-      const push = (a, z) => bars.push({ start: a, end: z, kind: 'shoot', auto: true, color: colorOfProject(p.id), label: p.title, sub: peopleCount(crewN), link: p.id });
+      const push = (a, z) => bars.push({ start: a, end: z, kind: 'shoot', auto: true, color: colorOfProject(p.id), label: p.title, sub: peopleCount(crewN), link: p.id, projectRow: true });
       for (let i = 1; i < days.length; i++) { if (dayDiff(prev, days[i]) !== 1) { push(s, prev); s = days[i]; } prev = days[i]; }
       if (s) push(s, prev);
       P().bookings.filter((b) => String(b.project) === String(p.id)).forEach((b) => bars.push(manualBar(b, b.person)));
-      return rowShell(p.title, `${t('pl_shoot_days', { n: days.length })} · ${peopleCount(crewN)}`, colorOfProject(p.id), () => { location.hash = `#/p/${p.id}/schedule`; }, bars, grid, barEl, tw);
+      const cost = totalCost((b) => b.link === p.id || String(b.project || '') === String(p.id));
+      return rowShell(p.title, [t('pl_shoot_days', { n: days.length }), peopleCount(crewN), cost ? money(cost) : ''].filter(Boolean).join(' · '), colorOfProject(p.id), () => { location.hash = `#/p/${p.id}/schedule`; }, bars, grid, barEl, tw);
     }
     function jobRow(j, grid, barEl, tw) {
       const bars = P().bookings.filter((b) => b.job === j.id).map((b) => manualBar(b, b.person));
-      const people = new Set(P().bookings.filter((b) => b.job === j.id).map((b) => resolve(b.person))).size;
-      return rowShell(j.name, [j.client, peopleCount(people)].filter(Boolean).join(' · '), colorOfJob(j.id), () => jobDialog(j), bars, grid, barEl, tw);
+      const n = new Set(P().bookings.filter((b) => b.job === j.id).map((b) => resolve(b.person))).size;
+      const cost = totalCost((b) => b.job === j.id);
+      return rowShell(j.name, [j.client, peopleCount(n), cost ? money(cost) : ''].filter(Boolean).join(' · '), colorOfJob(j.id), () => jobDialog(j), bars, grid, barEl, tw);
     }
     function manualBar(b, label) {
-      const k = task(b.kind), hrs = num(b.hours);
-      return { id: b.id, start: b.start, end: b.end || b.start, kind: k, auto: false, hours: hrs || DEFAULT_CAP, partial: !!hrs && hrs < DEFAULT_CAP,
+      const k = task(b.kind), hrs = num(b.hours), rq = reqFor(b.id);
+      return { id: b.id, ref: b.id, start: b.start, end: b.end || b.start, kind: k, auto: false, hours: hrs || DEFAULT_CAP, partial: !!hrs && hrs < DEFAULT_CAP, status: statusOf(b), reply: rq ? rq.status : null, person: b.person,
         color: b.kind === 'off' ? '#94a3b8' : b.project ? colorOfProject(b.project) : b.job ? colorOfJob(b.job) : '#64748b', label, sub: t('bk_' + k) + (b.note ? ' · ' + b.note : '') };
     }
 
-    // ---------- Dragging (pointer events work for mouse and touch) ----------
+    // ---------- Dragging ----------
     function startCreateDrag(ev, lane, person, first, W, nDays) {
       if (ev.button !== 0) return;
       const r = lane.getBoundingClientRect();
@@ -376,16 +446,78 @@
         if (mode === 'move') { real.start = addDays(real.start, delta); real.end = addDays(end, delta); }
         else if (mode === 'right') { const e2 = addDays(end, delta); real.end = e2 < real.start ? real.start : e2; }
         else { const s2 = addDays(real.start, delta); real.start = s2 > end ? end : s2; }
+        // Moving a confirmed booking to other dates puts it back in pencil until they confirm again
+        if (statusOf(real) === 'confirmed' && reqFor(real.id) && reqFor(real.id).status === 'confirmed') { real.status = 'pencil'; real.statusAt = Date.now(); }
         changed(); buildAuto(); draw();
       };
       window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+    }
+
+    // ---------- Ask someone to confirm (email, copy link or WhatsApp) ----------
+    function requestDialog(name, bar) {
+      const p = people.get(resolve(name)) || { name, email: '', phone: '' };
+      const f = h('div', 'form');
+      f.appendChild(h('div', 'rq-sum', `${bar.label}${bar.sub ? ' · ' + bar.sub : ''}`));
+      f.appendChild(h('div', 'muted small', fmtRange(bar.start, bar.end) + (bar.partial ? ' · ' + t('pl_hours_short', { h: bar.hours }) : '')));
+      const last = reqFor(bar.ref);
+      if (last) f.appendChild(h('p', 'note small', t('rq_last', { s: last.status === 'pending' ? t('st_waiting') : t('st_' + last.status) }) + (last.note ? ` · “${last.note}”` : '')));
+      const el = h('label'); const em = h('input'); em.type = 'email'; em.value = p.email || ''; em.placeholder = 'name@example.co.za';
+      el.append(h('span', '', t('ct_email')), em); f.appendChild(el);
+      const pl = h('label'); const ph = h('input'); ph.type = 'tel'; ph.value = p.phone || ''; ph.placeholder = '082 123 4567';
+      pl.append(h('span', '', t('pl_phone')), ph); f.appendChild(pl);
+      f.appendChild(h('p', 'muted small', t('rq_hint')));
+      const out = h('p', 'note small'); out.hidden = true; f.appendChild(out);
+      const row = h('div', 'rq-actions');
+      const make = async (send) => {
+        const r = await Store.createRequest({ ref: bar.ref, name: p.name, email: em.value.trim(), send, info: { label: bar.label, sub: bar.sub, start: bar.start, end: bar.end, hours: bar.partial ? bar.hours : null, status: bar.status } });
+        requests[bar.ref] = { status: 'pending', name: p.name, at: Date.now(), email: em.value.trim(), token: r.token };
+        draw();
+        return r;
+      };
+      const mail = h('button', 'btn small', '✉ ' + t('rq_send_email')); mail.type = 'button';
+      mail.onclick = async () => {
+        if (!em.value.trim()) { out.textContent = t('rq_need_email'); out.hidden = false; em.focus(); return; }
+        mail.disabled = true;
+        try { const r = await make(true); out.textContent = r.emailed ? t('rq_sent', { e: em.value.trim() }) : t('rq_no_mail'); out.hidden = false; }
+        catch (e) { if (e.code === 'pro_required') { close(); App.plansDialog(t('err_pro_required')); return; } out.textContent = Production.errText(e); out.hidden = false; }
+        mail.disabled = false;
+      };
+      const copy = h('button', 'btn ghost small', '🔗 ' + t('rq_copy')); copy.type = 'button';
+      copy.onclick = async () => {
+        try { const r = await make(false); try { await navigator.clipboard.writeText(r.url); out.textContent = t('rq_copied'); } catch (e2) { out.textContent = r.url; } out.hidden = false; }
+        catch (e) { if (e.code === 'pro_required') { close(); App.plansDialog(t('err_pro_required')); return; } out.textContent = Production.errText(e); out.hidden = false; }
+      };
+      const wa = h('button', 'btn ghost small', '💬 ' + t('rq_whatsapp')); wa.type = 'button';
+      wa.onclick = async () => {
+        const win = window.open('about:blank', '_blank');
+        try {
+          const r = await make(false);
+          const text = t('rq_wa_text', { o: (App.user && App.user.name) || 'Draaiboek', l: bar.label + (bar.sub ? ' · ' + bar.sub : ''), d: fmtRange(bar.start, bar.end), u: r.url });
+          let num = ph.value.replace(/[^\d+]/g, ''); if (num.startsWith('0')) num = '27' + num.slice(1); num = num.replace('+', '');
+          const link = `https://wa.me/${num}?text=${encodeURIComponent(text)}`;
+          if (win) win.location = link; else { out.textContent = link; out.hidden = false; }
+        } catch (e) { if (win) win.close(); if (e.code === 'pro_required') { close(); App.plansDialog(t('err_pro_required')); return; } out.textContent = Production.errText(e); out.hidden = false; }
+      };
+      row.append(mail, copy, wa); f.appendChild(row);
+      const close = App.dialog(t('rq_title', { n: p.name }), f, t('back'), () => {});
+      close.el.querySelector('.modal-actions .btn.ghost').hidden = true;
+    }
+    function autoDialog(bar) {
+      const f = h('div', 'form');
+      f.append(h('div', 'rq-sum', `${bar.person} · ${bar.label}`), h('div', 'muted small', `${bar.sub || ''} · ${fmtRange(bar.start, bar.end)}`), h('p', 'muted small', t('pl_auto')));
+      const row = h('div', 'rq-actions');
+      const ask = h('button', 'btn small', '✓ ' + t('rq_ask')); ask.type = 'button'; ask.onclick = () => { close(); requestDialog(bar.person, bar); };
+      const open = h('button', 'btn ghost small', t('rq_open_schedule')); open.type = 'button'; open.onclick = () => { close(); location.hash = `#/p/${bar.link}/schedule`; };
+      row.append(ask, open); f.appendChild(row);
+      const close = App.dialog(t('rq_booking'), f, t('back'), () => {});
+      close.el.querySelector('.modal-actions .btn.ghost').hidden = true;
     }
 
     // ---------- Booking dialog ----------
     function editBooking(b, person, from, to) {
       const isNew = !b;
       const pre = !b && filter ? filter : '';
-      const x = b ? { ...b } : { id: Production.newId(), person: person || '', project: pre.startsWith('p:') ? pre.slice(2) : '', job: pre.startsWith('j:') ? pre.slice(2) : '', start: from || iso(new Date()), end: to || from || iso(new Date()), kind: 'edit', hours: '', note: '' };
+      const x = b ? { ...b } : { id: Production.newId(), person: person || '', project: pre.startsWith('p:') ? pre.slice(2) : '', job: pre.startsWith('j:') ? pre.slice(2) : '', start: from || iso(new Date()), end: to || from || iso(new Date()), kind: 'edit', status: 'pencil', hours: '', note: '' };
       const f = h('div', 'form');
       const lbl = (k, el) => { const l = h('label'); l.append(h('span', '', t(k)), el); f.appendChild(l); return el; };
       const who = lbl('pl_person', h('input')); who.value = x.person; who.setAttribute('list', 'pl-people'); who.maxLength = 80;
@@ -401,32 +533,53 @@
       const jc = h('input'); jc.placeholder = t('pl_job_client'); jc.maxLength = 80;
       newJob.append(jn, jc); f.appendChild(newJob);
       proj.onchange = () => { newJob.hidden = proj.value !== 'new'; if (!newJob.hidden) jn.focus(); };
-      const kind = lbl('pl_task', h('select')); TASKS.forEach((k) => { const o = h('option', '', t('bk_' + k)); o.value = k; kind.appendChild(o); }); kind.value = task(x.kind);
+      const two = h('div', 'pl-dates');
+      const kl = h('label'); const kind = h('select'); TASKS.forEach((k) => { const o = h('option', '', t('bk_' + k)); o.value = k; kind.appendChild(o); }); kind.value = x.kind === 'off' ? 'off' : task(x.kind); kl.append(h('span', '', t('pl_task')), kind);
+      const sl = h('label'); const stat = h('select'); STATUSES.forEach((k) => { const o = h('option', '', t('st_' + k)); o.value = k; stat.appendChild(o); }); stat.value = statusOf(x); sl.append(h('span', '', t('pl_status')), stat);
+      two.append(kl, sl); f.appendChild(two);
       const dates = h('div', 'pl-dates');
       const s = h('input'); s.type = 'date'; s.value = x.start; const e = h('input'); e.type = 'date'; e.value = x.end || x.start;
       const ls = h('label'); ls.append(h('span', '', t('pl_start')), s); const le = h('label'); le.append(h('span', '', t('pl_end')), e);
       dates.append(ls, le); f.appendChild(dates);
       const hrs = lbl('pl_hours', h('input')); hrs.type = 'number'; hrs.min = 0.5; hrs.max = 24; hrs.step = 0.5; hrs.value = x.hours || ''; hrs.placeholder = t('pl_hours_hint');
       const note = lbl('pl_note', h('input')); note.value = x.note || ''; note.maxLength = 120;
+      const rq = !isNew && reqFor(b.id);
+      if (rq) f.appendChild(h('p', 'note small', t('rq_last', { s: rq.status === 'pending' ? t('st_waiting') : t('st_' + rq.status) }) + (rq.note ? ` · “${rq.note}”` : '')));
       let close = null;
-      if (!isNew) {
-        const del = h('button', 'btn ghost small danger-text', t('pl_delete_booking')); del.type = 'button';
-        del.onclick = () => { P().bookings = P().bookings.filter((y) => y.id !== b.id); changed(); buildAuto(); draw(); if (close) close(); };
-        f.appendChild(del);
-      }
-      close = App.dialog(t('pl_edit_booking'), f, t('save'), () => {
-        if (!who.value.trim()) throw Object.assign(new Error(), { code: 'generic' });
+      const read = () => {
         let project = '', job = '';
         if (proj.value === 'new') {
           if (!jn.value.trim()) { jn.focus(); throw Object.assign(new Error(), { code: 'generic' }); }
           const j = { id: Production.newId(), name: jn.value.trim(), client: jc.value.trim(), color: '' };
-          P().jobs.push(j); job = j.id;
+          P().jobs.push(j); job = j.id; proj.value = 'j:' + j.id;
         } else if (proj.value.startsWith('p:')) project = proj.value.slice(2);
         else if (proj.value.startsWith('j:')) job = proj.value.slice(2);
-        Object.assign(x, { person: who.value.trim(), project, job, kind: kind.value, start: s.value || iso(new Date()), end: e.value && e.value >= s.value ? e.value : s.value, hours: num(hrs.value) || '', note: note.value });
-        if (isNew) P().bookings.push(x); else Object.assign(P().bookings.find((y) => y.id === b.id), x);
+        const st = stat.value;
+        Object.assign(x, { person: who.value.trim(), project, job, kind: kind.value, status: st, statusAt: st !== statusOf(b || {}) ? Date.now() : (x.statusAt || 0), start: s.value || iso(new Date()), end: e.value && e.value >= s.value ? e.value : s.value, hours: num(hrs.value) || '', note: note.value });
+      };
+      const commit = () => {
+        if (!who.value.trim()) throw Object.assign(new Error(), { code: 'generic' });
+        read();
+        if (!P().bookings.some((y) => y.id === x.id)) P().bookings.push(x); else Object.assign(P().bookings.find((y) => y.id === x.id), x);
         changed(); buildAuto(); draw();
-      });
+      };
+      const acts = h('div', 'rq-actions');
+      const ask = h('button', 'btn ghost small', '✓ ' + t('rq_ask')); ask.type = 'button';
+      ask.onclick = () => {
+        try { commit(); } catch (err) { return; }
+        close();
+        const p = people.get(resolve(x.person));
+        const bar = personBars(p, '').find((y) => y.id === x.id);
+        if (bar) requestDialog(x.person, bar);
+      };
+      acts.appendChild(ask);
+      if (!isNew) {
+        const del = h('button', 'btn ghost small danger-text', t('pl_delete_booking')); del.type = 'button';
+        del.onclick = () => { P().bookings = P().bookings.filter((y) => y.id !== b.id); changed(); buildAuto(); draw(); if (close) close(); };
+        acts.appendChild(del);
+      }
+      f.appendChild(acts);
+      close = App.dialog(t('pl_edit_booking'), f, t('save'), commit);
       if (isNew && person) setTimeout(() => proj.focus(), 40);
     }
 
@@ -448,12 +601,25 @@
         conv.onclick = async () => {
           try {
             const p = await Store.createProject({ title: name.value.trim() || j.name, kind: 'other', logline: client.value.trim() });
+            // Crew costs of the job go into the new project's budget (Crew section)
+            const lines = [];
+            people.forEach((pp) => personBars(pp, '').filter((b) => b.job === j.id && b.kind !== 'off' && b.status !== 'declined').forEach((b) => {
+              const days = billableDays(b, b.start, b.end), hrs = b.hours || pp.capacity;
+              const dayRate = pp.unit === 'hour' ? pp.rate * hrs : pp.rate * (hrs / pp.capacity);
+              lines.push({ id: Production.newId(), desc: `${pp.name} · ${t('bk_' + b.kind)}`, qty: days, unit: 'day', rate: dayRate ? Math.round(dayRate * 100) / 100 : '', actual: '' });
+            }));
+            let budgetNote = '';
+            if (lines.length && window.Budget && Budget.template) {
+              const bud = Budget.template();
+              const crew = bud.sections.find((s) => s.key === 'crew'); if (crew) crew.lines = lines;
+              try { await Store.saveDoc(p.id, 'budget', bud, 0); budgetNote = ' ' + t('pl_job_budget'); } catch (e) { /* budget is optional */ }
+            }
             P().bookings.forEach((b) => { if (b.job === j.id) { b.job = ''; b.project = String(p.id); } });
             P().jobs = P().jobs.filter((y) => y.id !== j.id);
-            changed(); if (close) close();
+            if (close) close();
             projects = await Store.planner(); projects.forEach((q) => { q.docs = q.docs || {}; });
             buildAuto(); changed(); draw();
-            Production.toast(t('pl_job_converted', { n: p.title }));
+            Production.toast(t('pl_job_converted', { n: p.title }) + budgetNote);
           } catch (e) { if (e.code === 'pro_required') { if (close) close(); App.plansDialog(t('plan_limit')); } else Production.toast(Production.errText(e)); }
         };
         const del = h('button', 'btn ghost small danger-text', t('pl_job_delete')); del.type = 'button';
@@ -468,7 +634,24 @@
       });
     }
 
-    // ---------- Team list ----------
+    // ---------- Team list (hours, rates, sharing, calendar links) ----------
+    const calUrl = (tok) => `${location.origin}/api/cal/${tok}.ics`;
+    function calDialog(m, onReset) {
+      const f = h('div', 'form');
+      f.appendChild(h('p', 'muted small', t('cal_hint', { n: m.name || m.email })));
+      const inp = h('input'); inp.readOnly = true; inp.value = calUrl(m.calToken); inp.onclick = () => inp.select();
+      f.appendChild(inp);
+      const row = h('div', 'rq-actions');
+      const copy = h('button', 'btn small', '🔗 ' + t('cal_copy')); copy.type = 'button';
+      copy.onclick = async () => { try { await navigator.clipboard.writeText(inp.value); Production.toast(t('rq_copied')); } catch (e) { inp.select(); } };
+      const apple = h('a', 'btn ghost small', '📅 ' + t('cal_apple')); apple.href = inp.value.replace(/^https?:/, 'webcal:');
+      const reset = h('button', 'btn ghost small danger-text', t('cal_reset')); reset.type = 'button';
+      reset.onclick = () => { m.calToken = randHex(); inp.value = calUrl(m.calToken); apple.href = inp.value.replace(/^https?:/, 'webcal:'); if (onReset) onReset(); };
+      row.append(copy, apple, reset); f.appendChild(row);
+      f.appendChild(h('p', 'note small', t('cal_save_first')));
+      const close = App.dialog(t('cal_title', { n: m.name || m.email }), f, t('back'), () => {});
+      close.el.querySelector('.modal-actions .btn.ghost').hidden = true;
+    }
     function teamDialog() {
       const box = h('div', 'form');
       box.appendChild(h('p', 'muted small', t('pl_team_hint')));
@@ -476,29 +659,110 @@
       const draft = (P().team || []).map((m) => ({ ...m }));
       const drawTeam = () => {
         list.innerHTML = '';
-        const head = h('div', 'pl-trow pl-thead');
-        ['ct_name', 'ct_role', 'ct_email', 'pl_capacity', 'pl_team_share', ''].forEach((k) => head.appendChild(h('span', '', k ? t(k) : '')));
-        list.appendChild(head);
         draft.forEach((m) => {
-          const r = h('div', 'pl-trow');
-          const inp = (k, ph, type) => { const i = h('input'); if (type) i.type = type; i.placeholder = ph; i.value = m[k] || ''; i.oninput = () => { m[k] = i.value; }; return i; };
-          const cap = inp('capacity', String(DEFAULT_CAP), 'number'); cap.min = 1; cap.max = 24; cap.step = 0.5;
-          const sh = h('input'); sh.type = 'checkbox'; sh.checked = !!m.share; sh.onchange = () => { m.share = sh.checked; };
+          const card = h('div', 'pl-tcard');
+          const field = (k, label, type, ph, cls) => { const l = h('label', cls || ''); const i = h('input'); if (type) i.type = type; i.placeholder = ph || ''; i.value = m[k] || ''; i.oninput = () => { m[k] = i.value; }; l.append(h('span', '', label), i); return l; };
+          const cap = field('capacity', t('pl_capacity'), 'number', String(DEFAULT_CAP), 'sm'); cap.querySelector('input').min = 1; cap.querySelector('input').max = 24;
+          const rt = field('rate', t('pl_rate'), 'number', '0', 'sm'); rt.querySelector('input').min = 0;
+          const ul = h('label', 'sm'); const us = h('select'); [['day', 'unit_day'], ['hour', 'unit_hour']].forEach(([v, k]) => { const o = h('option', '', t(k)); o.value = v; us.appendChild(o); }); us.value = m.unit === 'hour' ? 'hour' : 'day'; us.onchange = () => { m.unit = us.value; }; ul.append(h('span', '', t('ct_per')), us);
+          const shl = h('label', 'chk'); const sh = h('input'); sh.type = 'checkbox'; sh.checked = !!m.share; sh.onchange = () => { m.share = sh.checked; }; shl.append(sh, h('span', '', t('pl_team_share')));
+          const cal = h('button', 'btn ghost small', '📅 ' + t('cal_link')); cal.type = 'button';
+          cal.onclick = () => { if (!m.calToken) m.calToken = randHex(); calDialog(m); };
           const x = h('button', 'icon', '✕'); x.type = 'button'; x.title = t('remove'); x.onclick = () => { draft.splice(draft.indexOf(m), 1); drawTeam(); };
-          r.append(inp('name', t('ct_name')), inp('role', t('ct_role')), inp('email', 'name@example.co.za', 'email'), cap, sh, x);
-          list.appendChild(r);
+          const top = h('div', 'pl-tline');
+          top.append(field('name', t('ct_name'), null, ''), field('role', t('ct_role'), null, ''), field('email', t('ct_email'), 'email', 'name@example.co.za'), field('phone', t('pl_phone'), 'tel', '082 123 4567'));
+          const bottom = h('div', 'pl-tline');
+          bottom.append(cap, rt, ul, shl, cal, x);
+          card.append(top, bottom);
+          list.appendChild(card);
         });
         const add = h('button', 'btn ghost small', '+ ' + t('pl_team_add')); add.type = 'button';
-        add.onclick = () => { draft.push({ id: Production.newId(), name: '', role: '', email: '', capacity: '', share: false }); drawTeam(); const rows = list.querySelectorAll('.pl-trow:not(.pl-thead)'); rows[rows.length - 1].querySelector('input').focus(); };
-        list.appendChild(add);
+        add.onclick = () => { draft.push({ id: Production.newId(), name: '', role: '', email: '', phone: '', capacity: '', rate: '', unit: 'day', share: false }); drawTeam(); const cards = list.querySelectorAll('.pl-tcard'); cards[cards.length - 1].querySelector('input').focus(); };
+        // Quick add: people from your projects' Cast & crew who aren't on the team yet
+        const extra = [...people.values()].filter((p) => !p.team && p.kinds.size && !draft.some((m) => keyOf(m.name, m.email) === p.key));
+        const tools = h('div', 'rq-actions'); tools.appendChild(add);
+        if (extra.length) {
+          const pick = h('select'); pick.appendChild(h('option', '', '+ ' + t('ct_crew') + ' / ' + t('ct_cast') + '…')).value = '';
+          extra.forEach((p) => { const o = h('option', '', p.name + ([...p.roles][0] ? ' · ' + [...p.roles][0] : '')); o.value = p.key; pick.appendChild(o); });
+          pick.onchange = () => { const p = people.get(pick.value); if (p) { draft.push({ id: Production.newId(), name: p.name, role: [...p.roles][0] || '', email: p.email || '', phone: p.phone || '', capacity: '', rate: p.rate ? Math.round(p.rate) : '', unit: 'day', share: false }); drawTeam(); } };
+          tools.appendChild(pick);
+        }
+        list.appendChild(tools);
       };
       drawTeam();
       box.appendChild(list);
       const close = App.dialog(t('pl_team_title'), box, t('save'), () => {
-        P().team = draft.filter((m) => (m.name || '').trim() || (m.email || '').trim()).map((m) => ({ id: m.id || Production.newId(), name: (m.name || '').trim(), role: (m.role || '').trim(), email: (m.email || '').trim(), capacity: num(m.capacity) || '', share: !!m.share }));
+        P().team = draft.filter((m) => (m.name || '').trim() || (m.email || '').trim()).map((m) => ({ id: m.id || Production.newId(), name: (m.name || '').trim(), role: (m.role || '').trim(), email: (m.email || '').trim(), phone: (m.phone || '').trim(), capacity: num(m.capacity) || '', rate: rate(m.rate) || '', unit: m.unit === 'hour' ? 'hour' : 'day', share: !!m.share, calToken: m.calToken || undefined }));
         changed(); buildAuto(); draw();
       });
       close.el.classList.add('wide');
+    }
+
+    // ---------- Crew costs report: who do I owe what this month ----------
+    function reportDialog() {
+      let month = iso(new Date()).slice(0, 7);
+      const box = h('div', 'cr');
+      const nav = h('div', 'cr-nav');
+      const prev = h('button', 'icon', '‹'); const next = h('button', 'icon', '›'); const label = h('b');
+      nav.append(prev, label, next);
+      const content = h('div');
+      box.append(nav, content, h('p', 'muted small', t('cr_hint')));
+      let rows = [];
+      const build = () => {
+        const from = month + '-01', d = parse(from); d.setMonth(d.getMonth() + 1); d.setDate(0); const to = iso(d);
+        label.textContent = parse(from).toLocaleDateString(loc(), { month: 'long', year: 'numeric' });
+        rows = [];
+        [...people.values()].sort((a, b) => a.name.localeCompare(b.name)).forEach((p) => {
+          if (!p.rate) return;
+          const lines = [];
+          personBars(p, '').forEach((b) => {
+            if (b.kind === 'off' || b.status === 'declined' || b.end < from || b.start > to) return;
+            const days = billableDays(b, from, to); if (!days) return;
+            const amount = costOf(b, p, from, to);
+            lines.push({ label: b.label, task: b.auto ? t('bk_shoot') : t('bk_' + b.kind), days, hours: (b.hours || p.capacity) * days, amount, confirmed: b.status === 'confirmed' });
+          });
+          if (lines.length) rows.push({ p, lines, owed: lines.filter((l) => l.confirmed).reduce((a, l) => a + l.amount, 0), pencil: lines.filter((l) => !l.confirmed).reduce((a, l) => a + l.amount, 0) });
+        });
+        content.innerHTML = '';
+        if (!rows.length) { content.appendChild(h('p', 'muted pad', t('cr_none'))); return; }
+        const tbl = h('table', 'cr-t');
+        const hr = h('tr'); [t('cr_person'), t('cr_job'), t('cr_days'), t('cr_hours'), t('cr_amount'), t('cr_paid')].forEach((k) => hr.appendChild(h('th', '', k))); tbl.appendChild(hr);
+        let owed = 0, pencil = 0;
+        rows.forEach((r) => {
+          owed += r.owed; pencil += r.pencil;
+          r.lines.forEach((l, i) => {
+            const tr = h('tr', l.confirmed ? '' : 'pencil');
+            tr.appendChild(h('td', i ? '' : 'cr-name', i ? '' : r.p.name));
+            tr.append(h('td', '', `${l.label} · ${l.task}${l.confirmed ? '' : ' (' + t('st_pencil') + ')'}`), h('td', 'n', String(l.days)), h('td', 'n', String(Math.round(l.hours * 10) / 10)), h('td', 'n', money(l.amount)));
+            const td = h('td', 'n');
+            if (!i) { const cb = h('input'); cb.type = 'checkbox'; const key = month + '|' + r.p.key; cb.checked = !!(P().paid || {})[key]; cb.onchange = () => { P().paid = P().paid || {}; if (cb.checked) P().paid[key] = true; else delete P().paid[key]; saver.changed(); }; td.appendChild(cb); }
+            tr.appendChild(td);
+            tbl.appendChild(tr);
+          });
+          const st = h('tr', 'cr-sub'); st.append(h('td', ''), h('td', '', t('cr_total')), h('td', ''), h('td', ''), h('td', 'n', money(r.owed + r.pencil)), h('td', '')); tbl.appendChild(st);
+        });
+        content.appendChild(tbl);
+        const sum = h('div', 'cr-sum');
+        sum.append(h('div', '', `${t('cr_owed')}: `), h('b', '', money(owed)), h('div', 'muted', `${t('cr_pencilled')}: ${money(pencil)}`));
+        content.appendChild(sum);
+      };
+      prev.onclick = () => { const d = parse(month + '-01'); d.setMonth(d.getMonth() - 1); month = iso(d).slice(0, 7); build(); };
+      next.onclick = () => { const d = parse(month + '-01'); d.setMonth(d.getMonth() + 1); month = iso(d).slice(0, 7); build(); };
+      build();
+      const acts = h('div', 'rq-actions');
+      const pr = h('button', 'btn ghost small', t('print')); pr.type = 'button';
+      pr.onclick = () => { const root = h('div', 'crp'); root.appendChild(h('h1', '', `${t('pl_cost_report')} · ${label.textContent}`)); root.appendChild(content.cloneNode(true)); Production.printNode(root, '@page { size: A4; margin: 14mm; }', `${t('pl_cost_report')} ${month}`); };
+      const csv = h('button', 'btn ghost small', t('cr_csv')); csv.type = 'button';
+      csv.onclick = () => {
+        const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
+        const lines = [[t('cr_person'), t('cr_job'), t('pl_task'), t('pl_status'), t('cr_days'), t('cr_hours'), t('cr_amount')].map(q).join(',')];
+        rows.forEach((r) => r.lines.forEach((l) => lines.push([r.p.name, l.label, l.task, l.confirmed ? t('st_confirmed') : t('st_pencil'), l.days, l.hours, Math.round(l.amount * 100) / 100].map(q).join(','))));
+        const a = h('a'); a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })); a.download = `draaiboek-crew-costs-${month}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 500);
+      };
+      acts.append(pr, csv); box.appendChild(acts);
+      const close = App.dialog(t('pl_cost_report'), box, t('back'), () => {});
+      close.el.classList.add('wide');
+      close.el.querySelector('.modal-actions .btn.ghost').hidden = true;
     }
 
     // ---------- Toolbar ----------
@@ -510,31 +774,38 @@
     pane.querySelector('.pl-add').onclick = () => editBooking(null);
     pane.querySelector('.fl-job').onclick = () => jobDialog(null);
     pane.querySelector('.fl-team').onclick = teamDialog;
+    pane.querySelector('.fl-report').onclick = reportDialog;
+    pane.querySelector('.fl-costs').onclick = () => { setView('showCosts', !P().showCosts); draw(); };
     pane.querySelectorAll('.fl-zoom button').forEach((b) => { b.onclick = () => { setView('zoom', b.dataset.z); scrollLeft = null; draw(); }; });
     pane.querySelectorAll('.fl-view button').forEach((b) => { b.onclick = () => { setView('view', b.dataset.v); draw(); }; });
     projSel.onchange = () => { filter = projSel.value; draw(); };
 
+    let poll = null;
     (async () => {
       body.appendChild(h('p', 'muted pad', t('loading')));
       try {
         if (shared) {
           sharedData = await Store.sharedPlanner(shared);
         } else {
-          [projects] = await Promise.all([Store.planner(), saver.load(() => ({ bookings: [], jobs: [], team: [], zoom: 'days', view: 'people', snapshot: null }))]);
+          [projects] = await Promise.all([Store.planner(), saver.load(() => ({ bookings: [], jobs: [], team: [], paid: {}, zoom: 'days', view: 'people', snapshot: null }))]);
           ['bookings', 'jobs', 'team'].forEach((k) => { if (!Array.isArray(P()[k])) P()[k] = []; });
+          if (!P().paid || typeof P().paid !== 'object') P().paid = {};
           projects.forEach((p) => { p.docs = p.docs || {}; });
         }
       } catch (e) { body.innerHTML = ''; body.appendChild(h('p', 'error pad', Production.errText(e))); return; }
       buildAuto();
       if (saver) {
-        // Refresh what the team sees (schedules may have changed in the projects since last time)
+        const touched = await loadRequests();
+        // Refresh what the team and their calendars see (schedules may have changed since last time)
         const before = JSON.stringify((P().snapshot || {}).rows || null);
         publish();
-        if (JSON.stringify((P().snapshot || {}).rows || null) !== before) saver.changed();
+        if (touched || JSON.stringify((P().snapshot || {}).rows || null) !== before) saver.changed();
+        // Check for crew answers every minute while the planner is open
+        poll = setInterval(async () => { if (await loadRequests()) { publish(); saver.changed(); } draw(); }, 60000);
       }
       draw();
     })();
-    return { relabel() { I18N.apply(pane); if (saver ? saver.data : sharedData) draw(); }, flush: () => (saver ? saver.flush() : Promise.resolve()), destroy() { if (saver) saver.flush(); } };
+    return { relabel() { I18N.apply(pane); if (saver ? saver.data : sharedData) draw(); }, flush: () => (saver ? saver.flush() : Promise.resolve()), destroy() { clearInterval(poll); if (saver) saver.flush(); } };
   }
   window.Planner = { mount };
 })();

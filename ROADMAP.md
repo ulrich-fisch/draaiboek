@@ -60,6 +60,13 @@
 - Team members marked "Can see planner" (with email) see a read-only snapshot of the planner (Pro / trial)
 - 14-day Pro trial for every new account, no card: Pro features but still 3 projects; PayFast monthly trial removed
 
+## Crew planner: confirm, calendar, costs (DONE)
+- [x] Pencil / 2nd pencil / confirmed / declined bookings, striped bars and badges
+- [x] "Ask to confirm" by email, copied link or WhatsApp; public Accept/Decline page
+- [x] Private calendar link per team member (Google, Apple, Outlook)
+- [x] Rates per day/hour, cost view, monthly crew costs report with Paid ticks + CSV
+- [x] Job -> project carries crew costs into the budget
+
 ## Later
 - Link with Stroom / Stream (Cinema Club creators)
 - Changes from Ulrich after testing

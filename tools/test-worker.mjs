@@ -191,6 +191,33 @@ sql.prepare("UPDATE users SET trial_ends = ? WHERE email = 'friend@x.co'").run(D
 r = await post('/api/me/docs/planner', { data: { team: [{ name: 'Owner', email: 'owner@fischbowl.co.za', share: true }] }, version: 0 }, FR);
 t('free user cannot share planner', r.status === 200 && (await (await call('/api/planner/shared', {}, O)).json()).planners.length === 0);
 
+// Pencil -> confirm requests and calendar feeds (O is Pro via OWNER_EMAIL here)
+r = await post('/api/planner/requests', { ref: 'b1', name: 'Lerato', email: 'lerato@x.co', info: { label: 'Pa Vir Kersfees', sub: 'Editing', start: '2027-01-04', end: '2027-01-06', hours: 4 } }, O);
+const rq = await r.json(); t('create booking request', r.status === 200 && /^[a-f0-9]{32}$/.test(rq.token) && rq.url.endsWith('/confirm.html?t=' + rq.token) && rq.emailed === false);
+r = await post('/api/planner/requests', { ref: 'b1', name: 'Lerato', email: 'lerato@x.co', info: { label: 'Pa Vir Kersfees', start: '2027-01-05', end: '2027-01-06' } }, O);
+t('open request for the same booking is re-used', (await r.json()).token === rq.token);
+let pub = await (await call('/api/confirm/' + rq.token)).json();
+t('crew can open the request without logging in', pub.status === 'pending' && pub.info.start === '2027-01-05' && pub.owner === 'Owner');
+t('bad answer refused', (await call('/api/confirm/' + rq.token, { method: 'POST', body: JSON.stringify({ answer: 'maybe' }), headers: { 'Content-Type': 'application/json' } })).status === 400);
+r = await call('/api/confirm/' + rq.token, { method: 'POST', body: JSON.stringify({ answer: 'yes', note: 'See you then!' }), headers: { 'Content-Type': 'application/json' } });
+t('crew confirms', r.status === 200 && (await r.json()).status === 'confirmed');
+let rl = (await (await call('/api/planner/requests', {}, O)).json()).requests;
+t('owner sees the answer', rl[0].status === 'confirmed' && rl[0].note === 'See you then!');
+t('unknown token 404', (await call('/api/confirm/' + 'f'.repeat(32))).status === 404);
+t('other users do not see my requests', (await (await call('/api/planner/requests', {}, V)).json()).requests.length === 0);
+const calTok = 'a'.repeat(32);
+await post('/api/me/docs/planner', { data: { team: [{ id: 't1', name: 'Lerato M', email: 'Lerato@x.co', calToken: calTok }],
+  snapshot: { rows: [{ key: 'lerato@x.co', name: 'Lerato M', bars: [
+    { ref: 'b1', start: '2027-01-05', end: '2027-01-06', label: 'Pa Vir Kersfees', sub: 'Editing, colour', hours: 4, status: 'pencil' },
+    { ref: 'b2', start: '2027-01-08', end: '2027-01-08', label: 'Corporate', status: 'pencil' },
+    { ref: 'b3', start: '2027-01-09', end: '2027-01-09', label: 'Dropped', status: 'declined' }] }] } }, version: 0, force: true }, O);
+r = await call('/api/cal/' + calTok + '.ics');
+const ics = await r.text();
+t('calendar feed served as .ics', r.status === 200 && r.headers.get('Content-Type').startsWith('text/calendar') && ics.startsWith('BEGIN:VCALENDAR'));
+t('calendar: confirmed answer shows as confirmed', /SUMMARY:Pa Vir Kersfees · Editing\\, colour/.test(ics) && ics.includes('DTSTART;VALUE=DATE:20270105') && ics.includes('DTEND;VALUE=DATE:20270107'));
+t('calendar: pencilled booking marked, declined left out', ics.includes('SUMMARY:(Pencil) Corporate') && ics.includes('STATUS:TENTATIVE') && !ics.includes('Dropped'));
+t('calendar: unknown link 404', (await call('/api/cal/' + 'b'.repeat(32) + '.ics')).status === 404);
+let shp = await (await call('/api/planner/shared', {}, FR)).json();
 // Trial users can share (Pro features) but can't go past 3 projects
 r = await post('/api/register', { email: 'trial@x.co', name: 'Trial', password: 'password-t' }); const TR = ck(r);
 for (let i = 1; i <= 3; i++) await post('/api/projects', { title: 'Trial ' + i }, TR);
