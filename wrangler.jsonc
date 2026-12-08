@@ -13,5 +13,19 @@
   ],
   "r2_buckets": [
     { "binding": "FILES", "bucket_name": "draaiboek-files" }
-  ]
+  ],
+  // Test site: `npx wrangler deploy --env dev` makes a separate Worker "draaiboek-dev"
+  // with its OWN database and file bucket, so testing never touches real users' data.
+  "env": {
+    "dev": {
+      "name": "draaiboek-dev",
+      "vars": { "STAGE": "dev" },
+      "d1_databases": [
+        { "binding": "DB", "database_name": "draaiboek-dev-db" }
+      ],
+      "r2_buckets": [
+        { "binding": "FILES", "bucket_name": "draaiboek-dev-files" }
+      ]
+    }
+  }
 }

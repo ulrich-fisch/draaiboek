@@ -164,6 +164,9 @@ const canEdit = (a) => !!a && (a.role === 'owner' || a.role === 'editor');
 // Pro = paid plan, or the owner of this Draaiboek installation (OWNER_EMAIL secret)
 const isPro = (u, env) => u.plan === 'pro' || (!!env.OWNER_EMAIL && u.email === String(env.OWNER_EMAIL).trim().toLowerCase());
 // Trial: Pro features (sharing, team planner) for 14 days after sign-up, but still capped at 3 projects
+// Admin = the owner of this installation (OWNER_EMAIL) plus anyone listed in ADMIN_EMAILS (comma separated)
+const adminEmails = (env) => [env.OWNER_EMAIL, ...String(env.ADMIN_EMAILS || '').split(',')].map((e) => String(e || '').trim().toLowerCase()).filter(Boolean);
+const isAdmin = (u, env) => !!u && adminEmails(env).includes(u.email);
 const inTrial = (u) => !!u.trial_ends && u.trial_ends > Date.now();
 const proFeatures = (u, env) => isPro(u, env) || inTrial(u);
 async function allProjects(db, u) {
@@ -360,6 +363,7 @@ async function api(request, env, url) {
     if (!u) return fail('signed_out', 401);
     return json({ email: u.email, name: u.name, plan: isPro(u, env) ? 'pro' : inTrial(u) ? 'trial' : 'free', paid: u.plan === 'pro', plan_period: u.plan_period || null, lang: u.lang,
       trial_ends: u.trial_ends || null, trial_days_left: inTrial(u) ? Math.ceil((u.trial_ends - Date.now()) / 86400000) : 0,
+      admin: isAdmin(u, env), stage: env.STAGE || 'live',
       limits: { projects: isPro(u, env) ? null : FREE_PROJECT_LIMIT }, payments: !!payfastConfig(env),
       prices: Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, { amount: v.recurring, trial_days: v.trialDays }])) });
   }
@@ -462,6 +466,65 @@ async function api(request, env, url) {
       db.prepare('DELETE FROM users WHERE id = ?').bind(u.id),
     ]);
     return json({ ok: true }, 200, { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` });
+  }
+
+  // ---- Admin (owner only) ----
+  if (path.startsWith('/api/admin/')) {
+    const u = await getUser(request, db);
+    if (!u) return fail('signed_out', 401);
+    if (!isAdmin(u, env)) return fail('not_found', 404);
+    const now = Date.now(), DAY = 86400000;
+    const one = async (sql, ...b) => ((await db.prepare(sql).bind(...b).first()) || {}).n || 0;
+    if (path === '/api/admin/overview' && !post) {
+      return json({
+        users: await one('SELECT COUNT(*) AS n FROM users'),
+        paid: await one("SELECT COUNT(*) AS n FROM users WHERE plan = 'pro' AND COALESCE(plan_period, '') <> 'gift'"),
+        gifted: await one("SELECT COUNT(*) AS n FROM users WHERE plan = 'pro' AND plan_period = 'gift'"),
+        trials: await one("SELECT COUNT(*) AS n FROM users WHERE plan <> 'pro' AND trial_ends > ?", now),
+        signups7: await one('SELECT COUNT(*) AS n FROM users WHERE created_at > ?', now - 7 * DAY),
+        signups30: await one('SELECT COUNT(*) AS n FROM users WHERE created_at > ?', now - 30 * DAY),
+        active30: await one('SELECT COUNT(DISTINCT user_id) AS n FROM sessions WHERE expires_at > ?', now + (SESSION_DAYS - 30) * DAY),
+        projects: await one('SELECT COUNT(*) AS n FROM projects'),
+        planners: await one("SELECT COUNT(*) AS n FROM user_docs WHERE kind = 'planner'"),
+        requests: await one('SELECT COUNT(*) AS n FROM requests'),
+        config: { stage: env.STAGE || 'live', schema: SCHEMA, owner: !!env.OWNER_EMAIL, admins: adminEmails(env).length, payments: !!payfastConfig(env),
+          payfast_sandbox: env.PAYFAST_MODE !== 'live',
+          mail: !!(env.MAIL_FROM && (env.EMAIL || env.RESEND_API_KEY)), files: !!env.FILES },
+      });
+    }
+    if (path === '/api/admin/users' && !post) {
+      const q = '%' + cleanText(url.searchParams.get('q'), 100).toLowerCase() + '%';
+      const rows = (await db.prepare(`SELECT u.id, u.email, u.name, u.plan, u.plan_period, u.trial_ends, u.created_at, (u.pf_token IS NOT NULL AND u.pf_token <> '') AS subscribed,
+          (SELECT COUNT(*) FROM projects p WHERE p.user_id = u.id) AS projects,
+          (SELECT MAX(expires_at) FROM sessions s WHERE s.user_id = u.id) AS last_session
+        FROM users u WHERE lower(u.email) LIKE ? OR lower(u.name) LIKE ? ORDER BY u.created_at DESC LIMIT 300`).bind(q, q).all()).results;
+      return json({ users: rows.map((r) => ({ id: r.id, email: r.email, name: r.name, plan: r.plan, plan_period: r.plan_period || null, subscribed: !!r.subscribed,
+        trial_ends: r.trial_ends || null, created_at: r.created_at, projects: r.projects,
+        last_seen: r.last_session ? r.last_session - SESSION_DAYS * DAY : null, admin: adminEmails(env).includes(r.email),
+        owner: !!env.OWNER_EMAIL && r.email === String(env.OWNER_EMAIL).trim().toLowerCase() })) });
+    }
+    const am = path.match(/^\/api\/admin\/users\/(\d+)$/);
+    if (am && post) {
+      const target = await db.prepare('SELECT id, plan, plan_period, pf_token, trial_ends FROM users WHERE id = ?').bind(Number(am[1])).first();
+      if (!target) return fail('not_found', 404);
+      const action = String(body.action || '');
+      if (action === 'grant_pro') {
+        if (target.plan === 'pro') return fail('already_pro', 400);
+        await db.prepare("UPDATE users SET plan = 'pro', plan_period = 'gift' WHERE id = ?").bind(target.id).run();
+      } else if (action === 'remove_pro') {
+        if (target.plan !== 'pro') return fail('not_pro', 400);
+        if (target.plan_period !== 'gift' && target.pf_token) return fail('has_subscription', 400); // a paying customer: cancel through PayFast instead
+        await db.prepare("UPDATE users SET plan = 'free', plan_period = NULL WHERE id = ?").bind(target.id).run();
+      } else if (action === 'extend_trial') {
+        const days = Math.round(Number(body.days));
+        if (!(days >= 1 && days <= 365)) return fail('bad_request', 400);
+        await db.prepare('UPDATE users SET trial_ends = ? WHERE id = ?').bind(Math.max(now, target.trial_ends || 0) + days * DAY, target.id).run();
+      } else if (action === 'end_trial') {
+        await db.prepare('UPDATE users SET trial_ends = ? WHERE id = ?').bind(now - 1, target.id).run();
+      } else return fail('bad_request', 400);
+      return json({ ok: true });
+    }
+    return fail('not_found', 404);
   }
 
   if (path === '/api/me/lang' && post) {
@@ -777,9 +840,14 @@ async function api(request, env, url) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    let res;
     if (url.pathname.startsWith('/api/')) {
-      try { return await api(request, env, url); } catch (e) { return fail('server_error', 500); }
+      try { res = await api(request, env, url); } catch (e) { res = fail('server_error', 500); }
+    } else res = env.ASSETS ? await env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
+    if (env.STAGE === 'dev') { // keep the test site out of search engines
+      res = new Response(res.body, res);
+      res.headers.set('X-Robots-Tag', 'noindex, nofollow');
     }
-    return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
+    return res;
   },
 };

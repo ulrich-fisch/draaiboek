@@ -87,17 +87,25 @@
     // Works out whether a Draaiboek server is there. Returns the signed-in user or null.
     async start() {
       try {
-        const r = await fetch('/api/me', { credentials: 'same-origin' });
-        const type = r.headers.get('Content-Type') || '';
-        if (!type.includes('application/json')) throw new Error('no server');
-        if (r.status === 401) return null;
-        if (!r.ok) throw new Error('no server');
-        return await r.json();
+        // A server that is there but busy (e.g. upgrading its database right after an update) answers 5xx:
+        // wait and ask again, and never fall back to the browser-only demo for that.
+        for (let i = 0; ; i++) {
+          const r = await fetch('/api/me', { credentials: 'same-origin' });
+          if (r.status >= 500) { if (i < 3) { await new Promise((ok) => setTimeout(ok, 1500 * (i + 1))); continue; } return { serverDown: true }; }
+          const type = r.headers.get('Content-Type') || '';
+          if (!type.includes('application/json')) throw new Error('no server');
+          if (r.status === 401) return null;
+          if (!r.ok) throw new Error('no server');
+          return await r.json();
+        }
       } catch (e) {
         mode = 'local';
         return { name: 'Demo', email: '', plan: 'pro', local: true, limits: { projects: null }, payments: false, prices: {} };
       }
     },
+    adminOverview: () => request('GET', '/api/admin/overview'),
+    adminUsers: (q) => request('GET', '/api/admin/users?q=' + encodeURIComponent(q || '')).then((r) => r.users),
+    adminAction: (id, action, days) => request('POST', '/api/admin/users/' + id, { action, days }),
     register: (b) => request('POST', '/api/register', b),
     login: (b) => request('POST', '/api/login', b),
     logout: () => request('POST', '/api/logout', {}),

@@ -67,6 +67,11 @@
 - [x] Rates per day/hour, cost view, monthly crew costs report with Paid ticks + CSV
 - [x] Job -> project carries crew costs into the budget
 
+## Admin + test site (DONE)
+- [x] Owner-only admin page: stats, setup check, users, give Pro / trial days
+- [x] Separate test site (draaiboek-dev) with its own database
+- [x] No more silent drop into Demo mode when the server is busy
+
 ## Later
 - Link with Stroom / Stream (Cinema Club creators)
 - Changes from Ulrich after testing

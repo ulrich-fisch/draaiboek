@@ -48,13 +48,14 @@
     const w = h('div', 'lang');
     ['en', 'af'].forEach((l) => {
       const b = h('button', I18N.lang === l ? 'on' : '', l.toUpperCase());
-      b.onclick = () => { I18N.setLang(l); Store.setLang(l); route(true); };
+      b.onclick = () => { I18N.setLang(l); Store.setLang(l); const sb = document.querySelector('.stage-banner'); if (sb) sb.textContent = t('stage_banner'); route(true); };
       w.appendChild(b);
     });
     return w;
   }
 
   function topbar(crumbs) {
+    if (user && user.stage === 'dev' && !document.querySelector('.stage-banner')) document.body.prepend(h('div', 'stage-banner', t('stage_banner')));
     const bar = h('header', 'topbar');
     const brand = h('a', 'brand'); brand.href = '#/';
     brand.innerHTML = '<img src="favicon.svg" alt="" width="28" height="28"><span>Draaiboek</span>';
@@ -69,7 +70,10 @@
       const btn = h('button', 'avatar', (user.name || '?').slice(0, 1).toUpperCase());
       btn.title = user.name;
       const m = h('div', 'menu right'); m.hidden = true;
-      m.append(h('div', 'menu-head', user.name + (user.email ? ' · ' + user.email : '')));
+      const mh = h('div', 'menu-head', user.name + (user.email ? ' · ' + user.email : ''));
+      if (user.admin) mh.appendChild(h('span', 'owner-tag', t('ad_owner')));
+      m.append(mh);
+      if (user.admin) { const ad = h('a', 'menu-link', '⚙ ' + t('ad_title')); ad.href = '#/admin'; m.appendChild(ad); }
       if (!user.local) {
         const pl = h('button', 'menu-plan');
         pl.append(h('span', '', t('plan') + ': '), h('b', user.plan === 'free' ? '' : 'pro', user.plan === 'pro' ? t('plan_pro') : user.plan === 'trial' ? `${t('plan_trial_name')} · ${t('plan_trial_days', { n: user.trial_days_left })}` : t('plan_free')));
@@ -137,7 +141,8 @@
         if (pr.trial_days) buy.appendChild(h('small', 'muted', t('plan_trial', { n: pr.trial_days })));
       });
       buy.appendChild(h('small', 'muted', user.payments ? t('plan_pay_with') : t('plan_soon')));
-    } else if (user.paid) {
+    } else if (user.paid && user.plan_period === 'gift') buy.appendChild(h('small', 'muted', t('plan_gift')));
+    else if (user.paid) {
       const c = h('button', 'btn ghost small danger-text', t('plan_cancel'));
       c.onclick = () => dialog(t('plan_cancel'), h('p', '', t('plan_cancel_confirm')), t('plan_cancel'), async () => { await Store.cancelPlan(); user = await Store.start(); Production.toast(t('plan_cancelled')); route(); }, true);
       buy.appendChild(c);
@@ -400,9 +405,17 @@
     const m = location.hash.match(/^#\/p\/(\d+)\/([a-z]+)/);
     if (m) return workspace(Number(m[1]), m[2]);
     if (location.hash === '#/planner') return planner();
+    if (location.hash === '#/admin') return user.admin ? adminView() : (location.hash = '#/');
     const sp = location.hash.match(/^#\/planner\/shared\/(\d+)$/);
     if (sp) return planner(Number(sp[1]));
     return dashboard();
+  }
+  function adminView() {
+    view.innerHTML = '';
+    view.appendChild(topbar([{ text: t('all_projects'), href: '#/' }, { text: t('ad_title') }]));
+    const pane = h('main', 'pane solo');
+    view.appendChild(pane);
+    current = Admin.mount(pane);
   }
   let lastProjectTitle = '';
   function topbarFor() {
@@ -419,6 +432,13 @@
   (async () => {
     view.innerHTML = `<div class="boot"><img src="favicon.svg" width="48" height="48" alt=""><p>${t('loading')}</p></div>`;
     user = await Store.start();
+    if (user && user.serverDown) {
+      view.innerHTML = '';
+      const b = h('div', 'boot'); b.innerHTML = '<img src="favicon.svg" width="48" height="48" alt="">';
+      const r = h('button', 'btn', t('srv_retry')); r.onclick = () => location.reload();
+      b.append(h('p', '', t('srv_trouble')), r); view.appendChild(b);
+      return;
+    }
     if (user && user.lang && (user.lang === 'en' || user.lang === 'af') && !(() => { try { return localStorage.getItem('draaiboek_lang'); } catch (e) { return null; } })()) I18N.setLang(user.lang);
     route();
   })();
