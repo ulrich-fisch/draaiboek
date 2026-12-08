@@ -5,7 +5,11 @@
 // - Pencil -> confirm: bookings are pencilled until confirmed; crew can accept/decline from a link (email or WhatsApp).
 // Per-user doc 'planner': { bookings: [{ id, person, project, job, kind, status, statusAt, start, end, hours, note }],
 //   jobs: [{ id, name, client, color }], team: [{ id, name, role, email, phone, capacity, rate, unit, share, calToken }],
-//   paid: { 'YYYY-MM|personKey': true }, zoom, view, showCosts, snapshot }
+//   paid: { 'YYYY-MM|personKey': true }, zoom, view, showCosts, snapshot,
+//   gear: [{ id, name, kind, qty, rate }] (bookable items; their bookings carry gear: id and units),
+//   deadlines: [{ id, target: 'p:<projectId>' | 'j:<jobId>', date, kind: delivery|review|other, label }] }
+// Team members may have days: [1..7] (Mon..Sun) they work; bookings outside those are flagged.
+// South African public holidays are shaded and, like weekends, not billed for normal bookings.
 // snapshot = what team members (and their calendars) see: rows + bars only, no project data.
 (function () {
   const t = (k, v) => I18N.t(k, v);
@@ -14,13 +18,39 @@
   const STATUSES = ['pencil', 'pencil2', 'confirmed', 'declined'];
   const COLORS = ['#6366f1', '#0ea5e9', '#f59e0b', '#10b981', '#ec4899', '#8b5cf6', '#ef4444', '#14b8a6', '#eab308', '#f97316'];
   const ZOOM = { days: { w: 46, weeks: 5, step: 7 }, weeks: { w: 22, weeks: 13, step: 28 }, months: { w: 9, weeks: 52, step: 91 } };
-  const GROUP_ORDER = ['team', 'cast', 'crew', 'extras', 'other'];
+  const GROUP_ORDER = ['team', 'cast', 'crew', 'extras', 'other', 'gear'];
+  const GEAR_KINDS = ['camera', 'lens', 'lighting', 'grip', 'sound', 'vehicle', 'room', 'other'];
+  const GEAR_ICON = { camera: '🎥', lens: '◎', lighting: '💡', grip: '🔧', sound: '🎙', vehicle: '🚐', room: '🚪', other: '📦' };
+  const GEAR_BUDGET = { camera: 'camera', lens: 'camera', grip: 'camera', lighting: 'lighting', sound: 'sound', vehicle: 'transport', room: 'post', other: 'camera' };
+  const DL_KINDS = ['delivery', 'review', 'other'];
+  const DL_COLOR = { delivery: '#ef4444', review: '#f59e0b', other: '#6366f1' };
   const DEFAULT_CAP = 8;
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const parse = (s) => new Date(s + 'T12:00:00');
   const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); };
   const dayDiff = (a, b) => Math.round((parse(b) - parse(a)) / 86400000);
   const isWeekend = (s) => { const g = parse(s).getDay(); return g === 0 || g === 6; };
+  // South African public holidays (Public Holidays Act: one that falls on a Sunday is also taken on the Monday)
+  const holCache = {};
+  function holidays(year) {
+    if (holCache[year]) return holCache[year];
+    const out = {};
+    [['01-01', 'new_year'], ['03-21', 'human_rights'], ['04-27', 'freedom'], ['05-01', 'workers'], ['06-16', 'youth'], ['08-09', 'women'],
+      ['09-24', 'heritage'], ['12-16', 'reconciliation'], ['12-25', 'christmas'], ['12-26', 'goodwill']].forEach(([md, k]) => { out[`${year}-${md}`] = k; });
+    // Easter Sunday (anonymous Gregorian algorithm) gives Good Friday and Family Day
+    const a = year % 19, b = Math.floor(year / 100), c = year % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+    const hh = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - hh - k) % 7, m = Math.floor((a + 11 * hh + 22 * l) / 451);
+    const easter = iso(new Date(year, Math.floor((hh + l - 7 * m + 114) / 31) - 1, ((hh + l - 7 * m + 114) % 31) + 1, 12));
+    out[addDays(easter, -2)] = 'good_friday'; out[addDays(easter, 1)] = 'family';
+    Object.keys(out).forEach((day) => { if (parse(day).getDay() === 0) { const mon = addDays(day, 1); if (!out[mon]) out[mon] = out[day] + '|obs'; } });
+    holCache[year] = out;
+    return out;
+  }
+  const holidayKey = (s) => holidays(Number(s.slice(0, 4)))[s] || '';
+  const holidayName = (s) => { const k = holidayKey(s); if (!k) return ''; const [base, obs] = k.split('|'); return t('hol_' + base) + (obs ? ` (${t('hol_observed')})` : ''); };
+  const isOffDay = (s) => isWeekend(s) || !!holidayKey(s);
+  const weekday = (s) => ((parse(s).getDay() + 6) % 7) + 1; // 1 = Monday ... 7 = Sunday
+  const worksOn = (days, s) => !Array.isArray(days) || !days.length || days.includes(weekday(s));
   const monday = (d) => { const x = new Date(d); x.setHours(12, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
   const weekNo = (d) => { const x = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = x.getUTCDay() || 7; x.setUTCDate(x.getUTCDate() + 4 - day); const y0 = new Date(Date.UTC(x.getUTCFullYear(), 0, 1)); return Math.ceil(((x - y0) / 86400000 + 1) / 7); };
   const keyOf = (name, email) => (email && email.trim() ? email.trim().toLowerCase() : String(name || '').trim().toUpperCase());
@@ -35,16 +65,16 @@
   const randHex = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
   const fmtRange = (a, b) => Production.fmtDay(a) + (b && b !== a ? ' – ' + Production.fmtDay(b) : '');
   // Billable days of a bar between two dates: shoot days (automatic) count every day; other bookings skip weekends
-  // unless the booking sits only on a weekend
+  // and public holidays, unless the booking sits only on such days
   function billableDays(bar, from, to) {
     const s = bar.start < from ? from : bar.start, e = bar.end > to ? to : bar.end;
     if (e < s) return 0;
     let all = 0, wk = 0;
-    for (let d = s; d <= e; d = addDays(d, 1)) { all++; if (!isWeekend(d)) wk++; }
+    for (let d = s; d <= e; d = addDays(d, 1)) { all++; if (!isOffDay(d)) wk++; }
     if (bar.auto) return all;
-    let anyWeekdayInBooking = false;
-    for (let d = bar.start; d <= bar.end; d = addDays(d, 1)) if (!isWeekend(d)) { anyWeekdayInBooking = true; break; }
-    return anyWeekdayInBooking ? wk : all;
+    let anyWorkdayInBooking = false;
+    for (let d = bar.start; d <= bar.end; d = addDays(d, 1)) if (!isOffDay(d)) { anyWorkdayInBooking = true; break; }
+    return anyWorkdayInBooking ? wk : all;
   }
 
   function mount(pane, opts = {}) {
@@ -61,6 +91,8 @@
           <button class="btn ghost small fl-costs own">R <span data-i18n="pl_show_costs"></span></button>
           <button class="btn ghost small fl-report own">🧾 <span data-i18n="pl_cost_report"></span></button>
           <button class="btn ghost small fl-team own">👥 <span data-i18n="pl_team"></span></button>
+          <button class="btn ghost small fl-gear own">🎥 <span data-i18n="pl_gear"></span></button>
+          <button class="btn ghost small fl-dl own">⚑ <span data-i18n="pl_deadline"></span></button>
           <button class="btn ghost small fl-job own">+ <span data-i18n="pl_add_job"></span></button>
           <button class="btn pl-add own">+ <span data-i18n="pl_add"></span></button>
           <span class="pl-clash small"></span>
@@ -72,12 +104,18 @@
     if (shared) pane.querySelectorAll('.own').forEach((e) => { e.hidden = true; });
     const body = pane.querySelector('.fl-body'), rangeEl = pane.querySelector('.pl-range'), clashEl = pane.querySelector('.pl-clash'), projSel = pane.querySelector('.fl-proj');
     const saver = shared ? null : Production.docSaver(null, 'planner', pane.querySelector('.se-status'), () => { buildAuto(); draw(); });
+    let autoGear = [], gearRowsCache = [];
     let projects = [], auto = [], people = new Map(), byName = new Map(), start = monday(new Date()), search = '', filter = '', scrollLeft = null;
     let sharedData = null, requests = {}, localView = { zoom: 'days', view: 'people' };
     const P = () => (saver ? saver.data : localView);
     const zoom = () => (ZOOM[P().zoom] ? P().zoom : 'days');
     const view = () => (!shared && P().view === 'projects' ? 'projects' : 'people');
     const jobs = () => (saver ? P().jobs : []);
+    const gearList = () => (saver ? P().gear || [] : []);
+    const gearOf = (id) => gearList().find((g) => g.id === id);
+    const deadlines = () => (shared ? ((sharedData && sharedData.snapshot && sharedData.snapshot.deadlines) || []) : P().deadlines || []);
+    const targetName = (tg) => (String(tg).startsWith('p:') ? titleOfProject(tg.slice(2)) : String(tg).startsWith('j:') ? (jobOf(tg.slice(2)) || {}).name || '' : '');
+    const targetColor = (tg) => (String(tg).startsWith('p:') ? colorOfProject(tg.slice(2)) : colorOfJob(String(tg).slice(2)));
     const colorOfProject = (pid) => { const i = projects.findIndex((p) => String(p.id) === String(pid)); return i < 0 ? '#64748b' : COLORS[i % COLORS.length]; };
     const jobOf = (id) => jobs().find((j) => j.id === id);
     const colorOfJob = (id) => { const j = jobOf(id); if (!j) return '#64748b'; return j.color || COLORS[(jobs().indexOf(j) + projects.length) % COLORS.length]; };
@@ -100,7 +138,10 @@
         return k;
       };
       // Team first: their rates and hours win over what projects say
-      (P().team || []).forEach((m) => { if (m.name || m.email) addPerson(m.name, m.email, null, m.role, { team: true, capacity: num(m.capacity) || DEFAULT_CAP, phone: m.phone || '', rate: rate(m.rate), unit: m.unit === 'hour' ? 'hour' : 'day' }); });
+      (P().team || []).forEach((m) => { if (m.name || m.email) addPerson(m.name, m.email, null, m.role, { team: true, capacity: num(m.capacity) || DEFAULT_CAP, phone: m.phone || '', rate: rate(m.rate), unit: m.unit === 'hour' ? 'hour' : 'day', days: Array.isArray(m.days) && m.days.length ? m.days.slice() : undefined }); });
+      // Gear named exactly like an Equipment or Vehicles element in a breakdown is booked on that scene's shoot days
+      autoGear = [];
+      const gearByName = new Map(gearList().filter((g) => g.name).map((g) => [g.name.trim().toLowerCase(), g.id]));
       projects.forEach((p) => {
         const days = ((p.docs.schedule || {}).days || []).filter((d) => d.date);
         const crew = ((p.docs.contacts || {}).people || []).filter((x) => ['cast', 'crew', 'extras'].includes(x.kind) && (x.name || x.email));
@@ -108,6 +149,11 @@
         const byId = Object.fromEntries(scenes.map((sc) => [sc.id, sc]));
         const bd = (p.docs.breakdown || {}).scenes || {};
         const castOf = (sc) => [...new Set([...sc.chars, ...((((bd[sc.id] || {}).tags || {}).cast) || []).map((n) => n.toUpperCase())])];
+        if (gearByName.size) days.forEach((d) => {
+          const found = new Set();
+          (d.items || []).forEach((i) => { if (i.k !== 's') return; const tags = (bd[i.id] || {}).tags || {}; [...(tags.equipment || []), ...(tags.vehicles || [])].forEach((n) => { const id = gearByName.get(String(n).trim().toLowerCase()); if (id) found.add(id); }); });
+          found.forEach((id) => autoGear.push({ gear: id, project: p.id, date: d.date }));
+        });
         crew.forEach((x) => {
           const dayRate = x.per === 'day' ? rate(x.rate) : x.per === 'week' ? rate(x.rate) / 5 : 0;
           const k = addPerson(x.name, x.email, x.kind, x.kind === 'cast' ? x.character : x.role, { phone: x.phone || undefined, rate: dayRate || undefined });
@@ -122,12 +168,37 @@
 
     // ---------- Bars ----------
     function barLabel(b) {
+      if (b.gear) { const lbl = b.project ? titleOfProject(b.project) : b.job ? (jobOf(b.job) || {}).name : ''; return { label: lbl || b.note || t('pl_no_project'), sub: '' }; }
       if (b.kind === 'off') return { label: t('bk_off'), sub: b.note || '' };
       if (b.project) return { label: titleOfProject(b.project) || t('pl_no_project'), sub: [t('bk_' + task(b.kind)), b.note].filter(Boolean).join(' · ') };
       if (b.job) { const j = jobOf(b.job); return { label: j ? j.name : t('pl_no_project'), sub: [t('bk_' + task(b.kind)), b.note].filter(Boolean).join(' · ') }; }
       return { label: b.note || t('bk_' + task(b.kind)), sub: b.note ? t('bk_' + task(b.kind)) : '' };
     }
     const reqFor = (ref) => requests[ref] || null;
+    // Gear bookings: "who" is the item, the task line says what kind of item it is
+    const whoOf = (b) => (b.gear ? (gearOf(b.gear) || {}).name || '?' : b.person);
+    const unitsOf = (b) => Math.max(1, Math.round(Number(b.units) || 1));
+    const colorOfBooking = (b) => (b.kind === 'off' ? '#94a3b8' : b.project ? colorOfProject(b.project) : b.job ? colorOfJob(b.job) : '#64748b');
+    function gearBars(g, flt) {
+      const out = [];
+      const items = autoGear.filter((b) => b.gear === g.id && (!flt || flt === 'p:' + b.project));
+      const groups = new Map();
+      items.forEach((b) => { if (!groups.has(b.project)) groups.set(b.project, []); groups.get(b.project).push(b.date); });
+      groups.forEach((list, pid) => {
+        const dates = [...new Set(list)].sort();
+        let s0 = dates[0], prev = dates[0];
+        const push = (a, z) => out.push({ ref: `g:${g.id}:${pid}:${a}`, start: a, end: z, kind: 'gear', auto: true, gearAuto: true, hours: 1, color: colorOfProject(pid), label: titleOfProject(pid), sub: t('bk_shoot'), link: pid, status: 'confirmed', person: g.name });
+        for (let i = 1; i < dates.length; i++) { if (dayDiff(prev, dates[i]) !== 1) { push(s0, prev); s0 = dates[i]; } prev = dates[i]; }
+        if (s0) push(s0, prev);
+      });
+      (P().bookings || []).filter((b) => b.gear === g.id && (!flt || flt === (b.project ? 'p:' + b.project : b.job ? 'j:' + b.job : 'x'))).forEach((b) => {
+        const u = unitsOf(b), lab = barLabel(b);
+        out.push({ id: b.id, ref: b.id, start: b.start, end: b.end || b.start, kind: 'gear', auto: false, hours: u, partial: false, status: statusOf(b), person: g.name,
+          color: colorOfBooking(b), label: lab.label, sub: [u > 1 ? '×' + u : '', b.note].filter(Boolean).join(' · ') || t('gk_' + (g.kind || 'other')), job: b.job, project: b.project, gear: g.id });
+      });
+      return out;
+    }
+    const gearAsPerson = (g) => ({ key: 'g:' + g.id, name: g.name, rate: rate(g.rate), unit: 'day', capacity: Math.max(1, Math.round(Number(g.qty) || 1)), isGear: true, gear: g });
     function personBars(p, flt) {
       const out = [];
       const list = auto.filter((b) => b.person === p.key && (!flt || flt === 'p:' + b.project));
@@ -155,20 +226,26 @@
     function costOf(bar, person, from, to) {
       if (!person || !person.rate || bar.kind === 'off' || bar.status === 'declined') return 0;
       const days = billableDays(bar, from || bar.start, to || bar.end);
+      if (person.isGear) return person.rate * days * (bar.hours || 1);
       const hrs = bar.hours || person.capacity;
       return person.unit === 'hour' ? person.rate * hrs * days : person.rate * days * (hrs / person.capacity);
     }
 
     // People rows (the shared view builds the same rows from the snapshot)
     function peopleRows() {
-      if (shared) return ((sharedData && sharedData.snapshot && sharedData.snapshot.rows) || []).map((r, i) => ({ key: r.key || 'r' + i, name: r.name, sub: r.role || '', group: r.group || 'other', capacity: r.capacity || DEFAULT_CAP, color: r.color || avColor(r.name), bars: (r.bars || []).map((b) => ({ ...b, auto: true, readonly: true })) }));
+      if (shared) return ((sharedData && sharedData.snapshot && sharedData.snapshot.rows) || []).map((r, i) => ({ key: r.key || 'r' + i, name: r.name, sub: r.role || '', group: r.group || 'other', capacity: r.capacity || DEFAULT_CAP, color: r.color || avColor(r.name), days: r.days, icon: r.icon, bars: (r.bars || []).map((b) => ({ ...b, auto: true, readonly: true })) }));
       const groupOf = (p) => (p.team ? 'team' : p.kinds.has('cast') ? 'cast' : p.kinds.has('crew') ? 'crew' : p.kinds.has('extras') ? 'extras' : 'other');
-      return [...people.values()].map((p) => ({ key: p.key, name: p.name, person: p, sub: [...p.roles].filter(Boolean).slice(0, 2).join(', ') || [...p.kinds].map((k) => t('ct_' + k)).join(', '), group: groupOf(p), capacity: p.capacity, color: avColor(p.key), bars: personBars(p, filter) }));
+      const list = [...people.values()].map((p) => ({ key: p.key, name: p.name, person: p, sub: [...p.roles].filter(Boolean).slice(0, 2).join(', ') || [...p.kinds].map((k) => t('ct_' + k)).join(', '), group: groupOf(p), capacity: p.capacity, color: avColor(p.key), days: p.days, bars: personBars(p, filter) }));
+      gearList().filter((g) => g.name).forEach((g) => { const gp = gearAsPerson(g); list.push({ key: gp.key, name: g.name, person: gp, gearId: g.id, icon: GEAR_ICON[g.kind] || GEAR_ICON.other, sub: t('gk_' + (g.kind || 'other')) + (gp.capacity > 1 ? ' · ×' + gp.capacity : ''), group: 'gear', capacity: gp.capacity, color: '#475569', bars: gearBars(g, filter) }); });
+      return list;
     }
+    // Days with a problem: more booked than they have (hours, or units of gear), booked while off,
+    // or booked on a day they don't work (row.away gets those, for the tooltip)
     function overbooked(row) {
       const load = {}, off = {};
-      row.bars.forEach((b) => { if (b.status === 'declined') return; for (let d = b.start; d <= b.end; d = addDays(d, 1)) { if (b.kind === 'off') off[d] = true; else load[d] = (load[d] || 0) + (b.hours || row.capacity); } });
-      const out = new Set();
+      row.away = new Set();
+      row.bars.forEach((b) => { if (b.status === 'declined') return; for (let d = b.start; d <= b.end; d = addDays(d, 1)) { if (b.kind === 'off') off[d] = true; else { load[d] = (load[d] || 0) + (b.hours || row.capacity); if (!worksOn(row.days, d)) row.away.add(d); } } });
+      const out = new Set(row.away);
       Object.keys(load).forEach((d) => { if (load[d] > row.capacity + 0.01 || off[d]) out.add(d); });
       return out;
     }
@@ -186,7 +263,8 @@
       if (!needed) { P().snapshot = null; return; }
       const from = addDays(iso(new Date()), -31);
       const saved = filter; filter = '';
-      P().snapshot = { at: Date.now(), rows: peopleRows().map((r) => ({ key: r.key, name: r.name, role: r.sub, group: r.group, capacity: r.capacity, color: r.color,
+      P().snapshot = { at: Date.now(), deadlines: (P().deadlines || []).filter((x) => x.date >= from).map((x) => ({ id: x.id, date: x.date, kind: x.kind, label: x.label || '', target: targetName(x.target), color: targetColor(x.target) })),
+        rows: peopleRows().map((r) => ({ key: r.key, name: r.name, role: r.sub, group: r.group, capacity: r.capacity, color: r.color, days: r.days, icon: r.icon,
         bars: r.bars.filter((b) => b.end >= from).map((b) => ({ ref: b.ref, start: b.start, end: b.end, kind: b.kind, hours: b.hours, partial: !!b.partial, color: b.color, label: b.label, sub: b.sub, status: b.status })) })) };
       filter = saved;
     }
@@ -203,6 +281,23 @@
         if (r && r.status !== 'pending' && r.at > (b.statusAt || 0) && statusOf(b) !== r.status) { b.status = r.status; b.statusAt = r.at; touched = true; }
       });
       return touched;
+    }
+
+    // A deadline flag: in the header strip, or (inRow) standing on a project/job row
+    function flagEl(x, first, W, today, inRow) {
+      const left = dayDiff(first, x.date) * W;
+      if (left < 0) return null;
+      const name = shared ? x.target : targetName(x.target);
+      const kindLabel = t('dl_' + (DL_KINDS.includes(x.kind) ? x.kind : 'other'));
+      const n = dayDiff(today, x.date);
+      const when = n === 0 ? t('dl_today') : n === 1 ? t('dl_tomorrow') : n > 0 ? t('dl_in', { n }) : t('dl_overdue', { n: -n });
+      const el = h('div', 'fl-flag' + (inRow ? ' inrow' : '') + (n < 0 ? ' past' : n <= 7 ? ' soon' : ''));
+      el.style.left = (left + W / 2) + 'px';
+      el.style.setProperty('--c', DL_COLOR[x.kind] || DL_COLOR.other);
+      el.append(h('i', '', '⚑'), h('span', '', x.label || kindLabel));
+      el.title = `${kindLabel}${x.label ? ': ' + x.label : ''}\n${name}\n${Production.fmtDay(x.date)} · ${when}`;
+      if (!shared) el.onclick = (ev) => { ev.stopPropagation(); deadlineDialog(x); };
+      return el;
     }
 
     // ---------- Drawing ----------
@@ -228,6 +323,7 @@
       clashEl.textContent = n ? '⚠ ' + t('pl_clashes', { n }) : '✓ ' + t('pl_no_clashes');
       clashEl.className = 'pl-clash small ' + (n ? 'bad' : 'ok');
       body.innerHTML = '';
+      body.dataset.first = first; body.dataset.last = last; body.dataset.w = W;
       const wrap = h('div', 'fl');
       const tw = days.length * W;
 
@@ -249,8 +345,10 @@
         }
         const we = (d.getDay() + 6) % 7 >= 5;
         if (zoom() === 'days') {
-          const c = h('div', 'fl-day' + (we ? ' we' : '') + (iso(d) === today ? ' today' : ''));
+          const hol = holidayName(iso(d));
+          const c = h('div', 'fl-day' + (we ? ' we' : '') + (hol ? ' hol' : '') + (iso(d) === today ? ' today' : ''));
           c.style.left = i * W + 'px'; c.style.width = W + 'px';
+          if (hol) c.title = `${t('pl_holiday')}: ${hol}`;
           c.append(h('small', '', d.toLocaleDateString(loc(), { weekday: 'short' }).replace('.', '')), h('b', '', d.getDate()));
           dayRow.appendChild(c);
         } else if (d.getDay() === 1) {
@@ -260,18 +358,32 @@
         }
       });
       tl.append(months, dayRow);
+      // Deadline flags (delivery, client review...) along the top of the timeline
+      const dls = deadlines().filter((x) => shared || !filter || x.target === filter);
+      if (dls.length || (!shared && (P().deadlines || []).length)) {
+        head.classList.add('has-flags');
+        const strip = h('div', 'fl-flags');
+        dls.filter((x) => x.date >= first && x.date <= last).sort((a, b) => a.date.localeCompare(b.date)).forEach((x) => strip.appendChild(flagEl(x, first, W, today)));
+        tl.appendChild(strip);
+      }
       head.appendChild(tl);
       wrap.appendChild(head);
 
-      const grid = (height) => {
+      const grid = (height, rowDays, onlyTarget) => {
         const g = h('div', 'fl-grid'); g.style.width = tw + 'px'; g.style.height = height + 'px';
         g.style.backgroundSize = `${W}px 100%`;
-        days.forEach((d, i) => { if ((d.getDay() + 6) % 7 >= 5) { const s = h('div', 'fl-we'); s.style.left = i * W + 'px'; s.style.width = W + 'px'; g.appendChild(s); } });
+        days.forEach((d, i) => {
+          const ds = iso(d), cls = !worksOn(rowDays, ds) ? 'fl-na' : holidayKey(ds) ? 'fl-hol' : (d.getDay() + 6) % 7 >= 5 ? 'fl-we' : '';
+          if (cls) { const sh = h('div', cls); sh.style.left = i * W + 'px'; sh.style.width = W + 'px'; g.appendChild(sh); }
+        });
+        deadlines().filter((x) => (shared || !filter || x.target === filter) && (!onlyTarget || x.target === onlyTarget) && x.date >= first && x.date <= last).forEach((x) => {
+          const ln = h('div', 'fl-dline'); ln.style.left = (dayDiff(first, x.date) * W + W / 2) + 'px'; ln.style.setProperty('--c', DL_COLOR[x.kind] || DL_COLOR.other); g.appendChild(ln);
+        });
         const ti = dayDiff(first, today);
         if (ti >= 0 && ti < days.length) { const l = h('div', 'fl-now'); l.style.left = (ti * W + W / 2) + 'px'; g.appendChild(l); }
         return g;
       };
-      const barEl = (b, clash, person) => {
+      const barEl = (b, clash, person, away) => {
         const s = b.start < first ? first : b.start, e = b.end > last ? last : b.end;
         if (e < first || s > last) return null;
         const left = dayDiff(first, s) * W, width = (dayDiff(s, e) + 1) * W;
@@ -288,12 +400,13 @@
         }
         const cost = person ? costOf(b, person) : 0;
         const stLine = b.reply === 'pending' ? t('st_waiting') : b.reply === 'confirmed' ? t('st_said_yes', { n: b.person || '' }) : b.reply === 'declined' ? t('st_said_no', { n: b.person || '' }) : t('st_' + st);
-        el.title = `${b.label}${b.sub ? ' · ' + b.sub : ''}${hrs}\n${fmtRange(b.start, b.end)}\n${stLine}${cost ? '\n' + money(cost) : ''}${b.auto && !b.readonly ? '\n(' + t('pl_auto') + ')' : ''}${clash ? '\n⚠ ' + t('pl_overbooked') : ''}`;
+        el.title = `${b.label}${b.sub ? ' · ' + b.sub : ''}${hrs}\n${fmtRange(b.start, b.end)}\n${stLine}${cost ? '\n' + money(cost) : ''}${b.auto && !b.readonly ? '\n(' + t('pl_auto') + ')' : ''}${clash ? '\n⚠ ' + (away ? t('pl_unavailable', { n: b.person || '' }) : b.kind === 'gear' ? t('pl_gear_clash') : t('pl_overbooked')) : ''}`;
         if (b.readonly) return el;
         if (!b.auto) {
           el.appendChild(h('span', 'fl-grip l')); el.appendChild(h('span', 'fl-grip r'));
           el.addEventListener('pointerdown', (ev) => startBarDrag(ev, b, el, W));
         } else el.onclick = () => autoDialog(b);
+        if (b.gear && !b.auto) el.classList.add('gearbar');
         return el;
       };
 
@@ -314,7 +427,7 @@
         const list = rows.filter((r) => r.group === g).sort((a, b) => a.name.localeCompare(b.name));
         if (!list.length) return;
         const gh = h('div', 'fl-row fl-group');
-        const gl = h('div', 'fl-left'); gl.append(h('b', '', g === 'team' ? t('pl_team_group') : g === 'other' ? t('pl_other_people') : t('ct_' + g)), h('small', '', String(list.length)));
+        const gl = h('div', 'fl-left'); gl.append(h('b', '', g === 'team' ? t('pl_team_group') : g === 'other' ? t('pl_other_people') : g === 'gear' ? t('pl_gear_group') : t('ct_' + g)), h('small', '', String(list.length)));
         const gt = h('div', 'fl-tl'); gt.style.width = tw + 'px';
         gh.append(gl, gt); wrap.appendChild(gh);
         list.forEach((r) => {
@@ -323,24 +436,32 @@
           const height = Math.max(48, 12 + nl * 30);
           const row = h('div', 'fl-row'); row.style.height = height + 'px';
           const left = h('div', 'fl-left fl-person');
-          const av = h('span', 'fl-av', initials(r.name)); av.style.background = r.color;
+          const av = h('span', 'fl-av' + (r.group === 'gear' ? ' sq gear' : ''), r.group === 'gear' ? (r.icon || '📦') : initials(r.name)); av.style.background = r.color;
           const info = h('div', 'fl-info'); info.append(h('b', '', r.name), h('small', '', r.sub));
           let pill;
           if (P().showCosts && r.person) {
             const sum = r.bars.reduce((a, b) => a + costOf(b, r.person, first, last), 0);
             pill = h('span', 'fl-util' + (sum ? ' some' : ''), r.person.rate ? money(sum) : '—');
+          } else if (r.group === 'gear') {
+            const busy = new Set(); r.bars.forEach((b) => { if (b.status === 'declined') return; for (let d = b.start < first ? first : b.start; d <= b.end && d <= last; d = addDays(d, 1)) busy.add(d); });
+            pill = h('span', 'fl-util' + (over.size ? ' bad' : busy.size ? ' some' : ''), (over.size ? '⚠ ' : '') + t('pl_gear_days', { n: busy.size }));
           } else {
             let hours = 0, capDays = 0;
-            for (let d = first; d <= last; d = addDays(d, 1)) if (!isWeekend(d)) capDays++;
-            r.bars.forEach((b) => { if (b.kind === 'off' || b.status === 'declined') return; for (let d = b.start < first ? first : b.start; d <= b.end && d <= last; d = addDays(d, 1)) if (!isWeekend(d)) hours += b.hours || r.capacity; });
+            const workday = (d) => (Array.isArray(r.days) && r.days.length ? worksOn(r.days, d) && !holidayKey(d) : !isOffDay(d));
+            for (let d = first; d <= last; d = addDays(d, 1)) if (workday(d)) capDays++;
+            r.bars.forEach((b) => { if (b.kind === 'off' || b.status === 'declined') return; for (let d = b.start < first ? first : b.start; d <= b.end && d <= last; d = addDays(d, 1)) if (workday(d)) hours += b.hours || r.capacity; });
             const pct = capDays ? Math.round((hours / (capDays * r.capacity)) * 100) : 0;
             pill = h('span', 'fl-util' + (over.size ? ' bad' : pct > 0 ? ' some' : ''), (over.size ? '⚠ ' : '') + t('pl_util', { h: Math.round(hours * 10) / 10, p: pct }));
           }
           left.append(av, info, pill);
           const lane = h('div', 'fl-tl fl-lane' + (shared ? ' ro' : '')); lane.style.width = tw + 'px';
-          lane.appendChild(grid(height));
-          r.bars.forEach((b) => { const hit = b.status !== 'declined' && [...over].some((d) => d >= b.start && d <= b.end); const el = barEl(b, hit, r.person); if (el) lane.appendChild(el); });
-          if (!shared) lane.addEventListener('pointerdown', (ev) => { if (ev.target.closest('.fl-bar')) return; startCreateDrag(ev, lane, r.name, first, W, nDays); });
+          lane.appendChild(grid(height, r.days && r.days.length ? r.days : null));
+          r.bars.forEach((b) => {
+            const hit = b.status !== 'declined' && [...over].some((d) => d >= b.start && d <= b.end);
+            const away = hit && [...r.away].some((d) => d >= b.start && d <= b.end);
+            const el = barEl(b, hit, r.person, away); if (el) lane.appendChild(el);
+          });
+          if (!shared) lane.addEventListener('pointerdown', (ev) => { if (ev.target.closest('.fl-bar')) return; startCreateDrag(ev, lane, r.gearId ? { gear: r.gearId } : r.name, first, W, nDays); });
           row.append(left, lane);
           wrap.appendChild(row);
         });
@@ -365,9 +486,10 @@
     function totalCost(match) {
       let sum = 0;
       people.forEach((p) => personBars(p, '').forEach((b) => { if (match(b)) sum += costOf(b, p); }));
+      gearList().forEach((g) => { const gp = gearAsPerson(g); gearBars(g, '').forEach((b) => { if (match(b)) sum += costOf(b, gp); }); });
       return sum;
     }
-    function rowShell(title, sub, color, onClick, bars, grid, barEl, tw) {
+    function rowShell(title, sub, color, onClick, bars, grid, barEl, tw, target) {
       const nl = lanes(bars);
       const height = Math.max(48, 12 + nl * 30);
       const row = h('div', 'fl-row'); row.style.height = height + 'px';
@@ -376,8 +498,10 @@
       const info = h('div', 'fl-info'); info.append(h('b', '', title), h('small', '', sub));
       left.append(av, info); left.onclick = onClick;
       const lane = h('div', 'fl-tl fl-lane'); lane.style.width = tw + 'px';
-      lane.appendChild(grid(height));
+      lane.appendChild(grid(height, null, target || 'none'));
       bars.forEach((b) => { const el = barEl(b, false); if (el) lane.appendChild(el); });
+      const tl0 = body.dataset.first;
+      if (target && tl0) deadlines().filter((x) => x.target === target).forEach((x) => { const fe = flagEl(x, tl0, Number(body.dataset.w), iso(new Date()), true); if (fe && x.date <= body.dataset.last) lane.appendChild(fe); });
       row.append(left, lane);
       return row;
     }
@@ -389,20 +513,21 @@
       const push = (a, z) => bars.push({ start: a, end: z, kind: 'shoot', auto: true, color: colorOfProject(p.id), label: p.title, sub: peopleCount(crewN), link: p.id, projectRow: true });
       for (let i = 1; i < days.length; i++) { if (dayDiff(prev, days[i]) !== 1) { push(s, prev); s = days[i]; } prev = days[i]; }
       if (s) push(s, prev);
-      P().bookings.filter((b) => String(b.project) === String(p.id)).forEach((b) => bars.push(manualBar(b, b.person)));
+      P().bookings.filter((b) => String(b.project) === String(p.id)).forEach((b) => bars.push(manualBar(b, whoOf(b))));
       const cost = totalCost((b) => b.link === p.id || String(b.project || '') === String(p.id));
-      return rowShell(p.title, [t('pl_shoot_days', { n: days.length }), peopleCount(crewN), cost ? money(cost) : ''].filter(Boolean).join(' · '), colorOfProject(p.id), () => { location.hash = `#/p/${p.id}/schedule`; }, bars, grid, barEl, tw);
+      return rowShell(p.title, [t('pl_shoot_days', { n: days.length }), peopleCount(crewN), cost ? money(cost) : ''].filter(Boolean).join(' · '), colorOfProject(p.id), () => { location.hash = `#/p/${p.id}/schedule`; }, bars, grid, barEl, tw, 'p:' + p.id);
     }
     function jobRow(j, grid, barEl, tw) {
-      const bars = P().bookings.filter((b) => b.job === j.id).map((b) => manualBar(b, b.person));
-      const n = new Set(P().bookings.filter((b) => b.job === j.id).map((b) => resolve(b.person))).size;
+      const bars = P().bookings.filter((b) => b.job === j.id).map((b) => manualBar(b, whoOf(b)));
+      const n = new Set(P().bookings.filter((b) => b.job === j.id && !b.gear).map((b) => resolve(b.person))).size;
       const cost = totalCost((b) => b.job === j.id);
-      return rowShell(j.name, [j.client, peopleCount(n), cost ? money(cost) : ''].filter(Boolean).join(' · '), colorOfJob(j.id), () => jobDialog(j), bars, grid, barEl, tw);
+      return rowShell(j.name, [j.client, peopleCount(n), cost ? money(cost) : ''].filter(Boolean).join(' · '), colorOfJob(j.id), () => jobDialog(j), bars, grid, barEl, tw, 'j:' + j.id);
     }
     function manualBar(b, label) {
       const k = task(b.kind), hrs = num(b.hours), rq = reqFor(b.id);
+      if (b.gear) { const g = gearOf(b.gear) || {}; return { id: b.id, ref: b.id, start: b.start, end: b.end || b.start, kind: 'gear', auto: false, hours: unitsOf(b), status: statusOf(b), person: label, color: colorOfBooking(b), label: (GEAR_ICON[g.kind] || '') + ' ' + label, sub: [unitsOf(b) > 1 ? '×' + unitsOf(b) : '', b.note].filter(Boolean).join(' · ') || t('gk_' + (g.kind || 'other')), gear: b.gear }; }
       return { id: b.id, ref: b.id, start: b.start, end: b.end || b.start, kind: k, auto: false, hours: hrs || DEFAULT_CAP, partial: !!hrs && hrs < DEFAULT_CAP, status: statusOf(b), reply: rq ? rq.status : null, person: b.person,
-        color: b.kind === 'off' ? '#94a3b8' : b.project ? colorOfProject(b.project) : b.job ? colorOfJob(b.job) : '#64748b', label, sub: t('bk_' + k) + (b.note ? ' · ' + b.note : '') };
+        color: colorOfBooking(b), label, sub: t('bk_' + k) + (b.note ? ' · ' + b.note : '') };
     }
 
     // ---------- Dragging ----------
@@ -507,14 +632,145 @@
       f.append(h('div', 'rq-sum', `${bar.person} · ${bar.label}`), h('div', 'muted small', `${bar.sub || ''} · ${fmtRange(bar.start, bar.end)}`), h('p', 'muted small', t('pl_auto')));
       const row = h('div', 'rq-actions');
       const ask = h('button', 'btn small', '✓ ' + t('rq_ask')); ask.type = 'button'; ask.onclick = () => { close(); requestDialog(bar.person, bar); };
-      const open = h('button', 'btn ghost small', t('rq_open_schedule')); open.type = 'button'; open.onclick = () => { close(); location.hash = `#/p/${bar.link}/schedule`; };
-      row.append(ask, open); f.appendChild(row);
+      const open = h('button', 'btn ghost small', t('rq_open_schedule')); open.type = 'button'; open.onclick = () => { close(); location.hash = `#/p/${bar.link}/${bar.gearAuto ? 'breakdown' : 'schedule'}`; };
+      if (bar.gearAuto) { f.lastChild.textContent = t('pl_auto_gear'); row.append(open); } else row.append(ask, open);
+      f.appendChild(row);
       const close = App.dialog(t('rq_booking'), f, t('back'), () => {});
       close.el.querySelector('.modal-actions .btn.ghost').hidden = true;
     }
 
+    // Project / job picker (with "new job") used by the gear and deadline dialogs
+    function targetPicker(f, value, labelKey, allowNone) {
+      const l = h('label'); const sel = h('select'); l.append(h('span', '', t(labelKey)), sel); f.appendChild(l);
+      if (allowNone) sel.appendChild(h('option', '', t('pl_no_project'))).value = '';
+      if (projects.length) { const g = h('optgroup'); g.label = t('pl_dr_projects'); projects.forEach((p) => { const o = h('option', '', p.title); o.value = 'p:' + p.id; g.appendChild(o); }); sel.appendChild(g); }
+      const jg = h('optgroup'); jg.label = t('pl_jobs'); jobs().forEach((j) => { const o = h('option', '', j.name); o.value = 'j:' + j.id; jg.appendChild(o); });
+      const nj = h('option', '', t('pl_new_job')); nj.value = 'new'; jg.appendChild(nj); sel.appendChild(jg);
+      sel.value = value || (allowNone ? '' : sel.options[0] ? sel.options[0].value : '');
+      const box = h('div', 'pl-newjob'); box.hidden = sel.value !== 'new';
+      const jn = h('input'); jn.placeholder = t('pl_job_name'); jn.maxLength = 80;
+      const jc = h('input'); jc.placeholder = t('pl_job_client'); jc.maxLength = 80;
+      box.append(jn, jc); f.appendChild(box);
+      sel.onchange = () => { box.hidden = sel.value !== 'new'; if (!box.hidden) jn.focus(); };
+      return {
+        sel,
+        // Returns 'p:<id>' / 'j:<id>' / '' and creates the new job if needed
+        read() {
+          if (sel.value !== 'new') return sel.value;
+          if (!jn.value.trim()) { jn.focus(); throw Object.assign(new Error(), { code: 'generic' }); }
+          const j = { id: Production.newId(), name: jn.value.trim(), client: jc.value.trim(), color: '' };
+          P().jobs.push(j); sel.appendChild(h('option', '', j.name)).value = 'j:' + j.id; sel.value = 'j:' + j.id; box.hidden = true;
+          return 'j:' + j.id;
+        },
+      };
+    }
+
+    // ---------- Gear booking dialog ----------
+    function gearBooking(b, gearId, from, to) {
+      if (!gearList().length) { Production.toast(t('pl_gear_none')); return gearDialog(); }
+      const isNew = !b;
+      const pre = !b && filter ? filter : '';
+      const x = b ? { ...b } : { id: Production.newId(), gear: gearId || gearList()[0].id, person: '', project: pre.startsWith('p:') ? pre.slice(2) : '', job: pre.startsWith('j:') ? pre.slice(2) : '', kind: 'gear', status: 'pencil', start: from || iso(new Date()), end: to || from || iso(new Date()), units: 1, note: '' };
+      const f = h('div', 'form');
+      const lbl = (k, el) => { const l = h('label'); l.append(h('span', '', t(k)), el); f.appendChild(l); return el; };
+      const item = lbl('pl_gear_name', h('select'));
+      gearList().forEach((g) => { const o = h('option', '', `${GEAR_ICON[g.kind] || ''} ${g.name}${Number(g.qty) > 1 ? ' (×' + g.qty + ')' : ''}`); o.value = g.id; item.appendChild(o); });
+      item.value = x.gear;
+      const tp = targetPicker(f, x.project ? 'p:' + x.project : x.job ? 'j:' + x.job : '', 'pl_project_job', true);
+      const two = h('div', 'pl-dates');
+      const sl = h('label'); const stat = h('select'); STATUSES.forEach((k) => { const o = h('option', '', t('st_' + k)); o.value = k; stat.appendChild(o); }); stat.value = statusOf(x); sl.append(h('span', '', t('pl_status')), stat);
+      const ul = h('label'); const units = h('input'); units.type = 'number'; units.min = 1; units.max = 999; units.value = unitsOf(x); ul.append(h('span', '', t('pl_gear_units')), units);
+      two.append(sl, ul); f.appendChild(two);
+      const syncUnits = () => { const g = gearOf(item.value); ul.hidden = !g || !(Number(g.qty) > 1); };
+      item.onchange = syncUnits; syncUnits();
+      const dates = h('div', 'pl-dates');
+      const sd = h('input'); sd.type = 'date'; sd.value = x.start; const ed = h('input'); ed.type = 'date'; ed.value = x.end || x.start;
+      const ls = h('label'); ls.append(h('span', '', t('pl_start')), sd); const le = h('label'); le.append(h('span', '', t('pl_end')), ed);
+      dates.append(ls, le); f.appendChild(dates);
+      const note = lbl('pl_gear_note', h('input')); note.value = x.note || ''; note.maxLength = 120;
+      let close = null;
+      if (!isNew) {
+        const acts = h('div', 'rq-actions');
+        const del = h('button', 'btn ghost small danger-text', t('pl_delete_booking')); del.type = 'button';
+        del.onclick = () => { P().bookings = P().bookings.filter((y) => y.id !== b.id); changed(); buildAuto(); draw(); if (close) close(); };
+        acts.appendChild(del); f.appendChild(acts);
+      }
+      close = App.dialog(t('pl_gear_booking'), f, t('save'), () => {
+        const tg = tp.read();
+        const g = gearOf(item.value);
+        Object.assign(x, { gear: item.value, person: '', kind: 'gear', project: tg.startsWith('p:') ? tg.slice(2) : '', job: tg.startsWith('j:') ? tg.slice(2) : '', status: stat.value,
+          start: sd.value || iso(new Date()), end: ed.value && ed.value >= sd.value ? ed.value : sd.value, units: g && Number(g.qty) > 1 ? Math.max(1, Math.min(Number(g.qty), Math.round(Number(units.value) || 1))) : 1, note: note.value });
+        if (!P().bookings.some((y) => y.id === x.id)) P().bookings.push(x); else Object.assign(P().bookings.find((y) => y.id === x.id), x);
+        changed(); buildAuto(); draw();
+      });
+    }
+
+    // ---------- Gear & rooms list ----------
+    function gearDialog() {
+      const box = h('div', 'form');
+      box.appendChild(h('p', 'muted small', t('pl_gear_hint')));
+      const list = h('div', 'pl-team');
+      const draft = (P().gear || []).map((g) => ({ ...g }));
+      const drawList = () => {
+        list.innerHTML = '';
+        draft.forEach((g) => {
+          const card = h('div', 'pl-tcard');
+          const line = h('div', 'pl-tline');
+          const field = (k, label, type, ph, cls) => { const l = h('label', cls || ''); const i = h('input'); if (type) i.type = type; i.placeholder = ph || ''; i.value = g[k] || ''; i.oninput = () => { g[k] = i.value; }; l.append(h('span', '', label), i); return l; };
+          const kl = h('label', 'md'); const ks = h('select'); GEAR_KINDS.forEach((k) => { const o = h('option', '', `${GEAR_ICON[k]} ${t('gk_' + k)}`); o.value = k; ks.appendChild(o); }); ks.value = GEAR_KINDS.includes(g.kind) ? g.kind : 'camera'; g.kind = ks.value; ks.onchange = () => { g.kind = ks.value; }; kl.append(h('span', '', t('pl_gear_kind')), ks);
+          const qty = field('qty', t('pl_gear_qty'), 'number', '1', 'sm'); qty.querySelector('input').min = 1;
+          const rt = field('rate', t('pl_gear_rate'), 'number', '0', 'sm'); rt.querySelector('input').min = 0;
+          const xb = h('button', 'icon', '✕'); xb.type = 'button'; xb.title = t('remove'); xb.onclick = () => { draft.splice(draft.indexOf(g), 1); drawList(); };
+          line.append(field('name', t('pl_gear_name'), null, 'Sony FX3'), kl, qty, rt, xb);
+          card.appendChild(line); list.appendChild(card);
+        });
+        const add = h('button', 'btn ghost small', '+ ' + t('pl_gear_add')); add.type = 'button';
+        add.onclick = () => { draft.push({ id: Production.newId(), name: '', kind: 'camera', qty: 1, rate: '' }); drawList(); const cards = list.querySelectorAll('.pl-tcard'); cards[cards.length - 1].querySelector('input').focus(); };
+        const tools = h('div', 'rq-actions'); tools.appendChild(add); list.appendChild(tools);
+      };
+      drawList();
+      box.appendChild(list);
+      const close = App.dialog(t('pl_gear_title'), box, t('save'), () => {
+        const keep = draft.filter((g) => (g.name || '').trim()).map((g) => ({ id: g.id || Production.newId(), name: g.name.trim().slice(0, 80), kind: GEAR_KINDS.includes(g.kind) ? g.kind : 'other', qty: Math.max(1, Math.round(Number(g.qty) || 1)), rate: rate(g.rate) || '' }));
+        const ids = new Set(keep.map((g) => g.id));
+        P().gear = keep;
+        P().bookings = P().bookings.filter((b) => !b.gear || ids.has(b.gear)); // bookings of removed items go too
+        changed(); buildAuto(); draw();
+      });
+      close.el.classList.add('wide');
+    }
+
+    // ---------- Deadlines (delivery, client review...) ----------
+    function deadlineDialog(d, target) {
+      const isNew = !d;
+      const x = d ? { ...d } : { id: Production.newId(), target: target || (filter || ''), date: iso(new Date()), kind: 'delivery', label: '' };
+      const f = h('div', 'form');
+      const tp = targetPicker(f, x.target, 'dl_for', false);
+      const two = h('div', 'pl-dates');
+      const kl = h('label'); const ks = h('select'); DL_KINDS.forEach((k) => { const o = h('option', '', t('dl_' + k)); o.value = k; ks.appendChild(o); }); ks.value = DL_KINDS.includes(x.kind) ? x.kind : 'other'; kl.append(h('span', '', t('dl_kind')), ks);
+      const dl = h('label'); const di = h('input'); di.type = 'date'; di.value = x.date; dl.append(h('span', '', t('pl_date')), di);
+      two.append(kl, dl); f.appendChild(two);
+      const ll = h('label'); const li = h('input'); li.maxLength = 60; li.value = x.label || ''; li.placeholder = t('dl_label_ph'); ll.append(h('span', '', t('dl_label')), li); f.appendChild(ll);
+      let close = null;
+      if (!isNew) {
+        const acts = h('div', 'rq-actions');
+        const del = h('button', 'btn ghost small danger-text', t('dl_delete')); del.type = 'button';
+        del.onclick = () => { P().deadlines = (P().deadlines || []).filter((y) => y.id !== d.id); changed(); draw(); if (close) close(); };
+        acts.appendChild(del); f.appendChild(acts);
+      }
+      close = App.dialog(t('dl_title'), f, t('save'), () => {
+        const tg = tp.read();
+        if (!tg) { tp.sel.focus(); throw Object.assign(new Error(), { code: 'generic' }); }
+        Object.assign(x, { target: tg, kind: ks.value, date: di.value || iso(new Date()), label: li.value.trim() });
+        P().deadlines = P().deadlines || [];
+        if (isNew) P().deadlines.push(x); else Object.assign(P().deadlines.find((y) => y.id === d.id), x);
+        changed(); buildAuto(); draw();
+      });
+    }
+
     // ---------- Booking dialog ----------
     function editBooking(b, person, from, to) {
+      if ((b && b.gear) || (person && person.gear)) return gearBooking(b, b ? b.gear : person.gear, from, to);
       const isNew = !b;
       const pre = !b && filter ? filter : '';
       const x = b ? { ...b } : { id: Production.newId(), person: person || '', project: pre.startsWith('p:') ? pre.slice(2) : '', job: pre.startsWith('j:') ? pre.slice(2) : '', start: from || iso(new Date()), end: to || from || iso(new Date()), kind: 'edit', status: 'pencil', hours: '', note: '' };
@@ -608,13 +864,20 @@
               const dayRate = pp.unit === 'hour' ? pp.rate * hrs : pp.rate * (hrs / pp.capacity);
               lines.push({ id: Production.newId(), desc: `${pp.name} · ${t('bk_' + b.kind)}`, qty: days, unit: 'day', rate: dayRate ? Math.round(dayRate * 100) / 100 : '', actual: '' });
             }));
+            const gearLines = {};
+            gearList().forEach((g) => gearBars(g, '').filter((b) => b.job === j.id && b.status !== 'declined').forEach((b) => {
+              const sec = GEAR_BUDGET[g.kind] || 'camera';
+              (gearLines[sec] = gearLines[sec] || []).push({ id: Production.newId(), desc: g.name + ((b.hours || 1) > 1 ? ' ×' + b.hours : ''), qty: billableDays(b, b.start, b.end), unit: 'day', rate: rate(g.rate) ? rate(g.rate) * (b.hours || 1) : '', actual: '' });
+            }));
             let budgetNote = '';
-            if (lines.length && window.Budget && Budget.template) {
+            if ((lines.length || Object.keys(gearLines).length) && window.Budget && Budget.template) {
               const bud = Budget.template();
               const crew = bud.sections.find((s) => s.key === 'crew'); if (crew) crew.lines = lines;
+              Object.entries(gearLines).forEach(([k, ls]) => { const sec = bud.sections.find((s) => s.key === k); if (sec) sec.lines.push(...ls); });
               try { await Store.saveDoc(p.id, 'budget', bud, 0); budgetNote = ' ' + t('pl_job_budget'); } catch (e) { /* budget is optional */ }
             }
             P().bookings.forEach((b) => { if (b.job === j.id) { b.job = ''; b.project = String(p.id); } });
+            (P().deadlines || []).forEach((x) => { if (x.target === 'j:' + j.id) x.target = 'p:' + p.id; });
             P().jobs = P().jobs.filter((y) => y.id !== j.id);
             if (close) close();
             projects = await Store.planner(); projects.forEach((q) => { q.docs = q.docs || {}; });
@@ -623,7 +886,20 @@
           } catch (e) { if (e.code === 'pro_required') { if (close) close(); App.plansDialog(t('plan_limit')); } else Production.toast(Production.errText(e)); }
         };
         const del = h('button', 'btn ghost small danger-text', t('pl_job_delete')); del.type = 'button';
-        del.onclick = () => { if (close) close(); App.dialog(t('pl_job_delete'), h('p', '', t('pl_job_delete_confirm', { n: j.name })), t('delete'), () => { P().bookings.forEach((b) => { if (b.job === j.id) b.job = ''; }); P().jobs = P().jobs.filter((y) => y.id !== j.id); changed(); buildAuto(); draw(); }, true); };
+        del.onclick = () => { if (close) close(); App.dialog(t('pl_job_delete'), h('p', '', t('pl_job_delete_confirm', { n: j.name })), t('delete'), () => { P().bookings.forEach((b) => { if (b.job === j.id) b.job = ''; }); P().deadlines = (P().deadlines || []).filter((x) => x.target !== 'j:' + j.id); P().jobs = P().jobs.filter((y) => y.id !== j.id); changed(); buildAuto(); draw(); }, true); };
+        // Deadlines of this job
+        const dlBox = h('div', 'pl-dls');
+        dlBox.appendChild(h('span', 'pl-dls-l', t('pl_deadlines')));
+        (P().deadlines || []).filter((x) => x.target === 'j:' + j.id).sort((a, b) => a.date.localeCompare(b.date)).forEach((x) => {
+          const chip = h('button', 'pl-dlchip'); chip.type = 'button'; chip.style.setProperty('--c', DL_COLOR[x.kind] || DL_COLOR.other);
+          chip.textContent = `⚑ ${Production.fmtDay(x.date)} · ${x.label || t('dl_' + x.kind)}`;
+          chip.onclick = () => { if (close) close(); deadlineDialog(x); };
+          dlBox.appendChild(chip);
+        });
+        const addDl = h('button', 'btn ghost small', '+ ' + t('pl_deadline')); addDl.type = 'button';
+        addDl.onclick = () => { if (close) close(); deadlineDialog(null, 'j:' + j.id); };
+        dlBox.appendChild(addDl);
+        f.appendChild(dlBox);
         const row = h('div', 'pl-jobact'); row.append(conv, del); f.append(row, h('p', 'muted small', t('pl_job_to_project_hint')));
       }
       close = App.dialog(t('pl_job'), f, t('save'), () => {
@@ -673,7 +949,18 @@
           top.append(field('name', t('ct_name'), null, ''), field('role', t('ct_role'), null, ''), field('email', t('ct_email'), 'email', 'name@example.co.za'), field('phone', t('pl_phone'), 'tel', '082 123 4567'));
           const bottom = h('div', 'pl-tline');
           bottom.append(cap, rt, ul, shl, cal, x);
-          card.append(top, bottom);
+          // Working days: leave all off when they can work any day
+          const wd = h('div', 'pl-wd'); wd.appendChild(h('span', 'pl-wd-l', t('pl_workdays')));
+          const ref = parse('2026-01-05'); // a Monday
+          for (let i = 1; i <= 7; i++) {
+            const dd = new Date(ref); dd.setDate(ref.getDate() + i - 1);
+            const btn = h('button', 'pl-wdb' + ((m.days || []).includes(i) ? ' on' : ''), dd.toLocaleDateString(loc(), { weekday: 'short' }).replace('.', ''));
+            btn.type = 'button';
+            btn.onclick = () => { m.days = (m.days || []).includes(i) ? m.days.filter((v) => v !== i) : [...(m.days || []), i].sort(); btn.classList.toggle('on'); hint.textContent = (m.days || []).length ? '' : t('pl_workdays_any'); };
+            wd.appendChild(btn);
+          }
+          const hint = h('small', 'muted', (m.days || []).length ? '' : t('pl_workdays_any')); wd.appendChild(hint);
+          card.append(top, bottom, wd);
           list.appendChild(card);
         });
         const add = h('button', 'btn ghost small', '+ ' + t('pl_team_add')); add.type = 'button';
@@ -692,7 +979,7 @@
       drawTeam();
       box.appendChild(list);
       const close = App.dialog(t('pl_team_title'), box, t('save'), () => {
-        P().team = draft.filter((m) => (m.name || '').trim() || (m.email || '').trim()).map((m) => ({ id: m.id || Production.newId(), name: (m.name || '').trim(), role: (m.role || '').trim(), email: (m.email || '').trim(), phone: (m.phone || '').trim(), capacity: num(m.capacity) || '', rate: rate(m.rate) || '', unit: m.unit === 'hour' ? 'hour' : 'day', share: !!m.share, calToken: m.calToken || undefined }));
+        P().team = draft.filter((m) => (m.name || '').trim() || (m.email || '').trim()).map((m) => ({ id: m.id || Production.newId(), name: (m.name || '').trim(), role: (m.role || '').trim(), email: (m.email || '').trim(), phone: (m.phone || '').trim(), capacity: num(m.capacity) || '', rate: rate(m.rate) || '', unit: m.unit === 'hour' ? 'hour' : 'day', share: !!m.share, calToken: m.calToken || undefined, days: Array.isArray(m.days) && m.days.length && m.days.length < 7 ? m.days.filter((v) => v >= 1 && v <= 7) : undefined }));
         changed(); buildAuto(); draw();
       });
       close.el.classList.add('wide');
@@ -712,14 +999,15 @@
         const from = month + '-01', d = parse(from); d.setMonth(d.getMonth() + 1); d.setDate(0); const to = iso(d);
         label.textContent = parse(from).toLocaleDateString(loc(), { month: 'long', year: 'numeric' });
         rows = [];
-        [...people.values()].sort((a, b) => a.name.localeCompare(b.name)).forEach((p) => {
+        const everyone = [...[...people.values()].sort((a, b) => a.name.localeCompare(b.name)), ...gearList().map(gearAsPerson).sort((a, b) => a.name.localeCompare(b.name))];
+        everyone.forEach((p) => {
           if (!p.rate) return;
           const lines = [];
-          personBars(p, '').forEach((b) => {
+          (p.isGear ? gearBars(p.gear, '') : personBars(p, '')).forEach((b) => {
             if (b.kind === 'off' || b.status === 'declined' || b.end < from || b.start > to) return;
             const days = billableDays(b, from, to); if (!days) return;
             const amount = costOf(b, p, from, to);
-            lines.push({ label: b.label, task: b.auto ? t('bk_shoot') : t('bk_' + b.kind), days, hours: (b.hours || p.capacity) * days, amount, confirmed: b.status === 'confirmed' });
+            lines.push({ label: b.label, task: p.isGear ? t('gk_' + (p.gear.kind || 'other')) + ((b.hours || 1) > 1 ? ' ×' + b.hours : '') : b.auto ? t('bk_shoot') : t('bk_' + b.kind), days, hours: p.isGear ? '' : (b.hours || p.capacity) * days, amount, confirmed: b.status === 'confirmed' });
           });
           if (lines.length) rows.push({ p, lines, owed: lines.filter((l) => l.confirmed).reduce((a, l) => a + l.amount, 0), pencil: lines.filter((l) => !l.confirmed).reduce((a, l) => a + l.amount, 0) });
         });
@@ -727,13 +1015,14 @@
         if (!rows.length) { content.appendChild(h('p', 'muted pad', t('cr_none'))); return; }
         const tbl = h('table', 'cr-t');
         const hr = h('tr'); [t('cr_person'), t('cr_job'), t('cr_days'), t('cr_hours'), t('cr_amount'), t('cr_paid')].forEach((k) => hr.appendChild(h('th', '', k))); tbl.appendChild(hr);
-        let owed = 0, pencil = 0;
+        let owed = 0, pencil = 0, gearHead = false;
         rows.forEach((r) => {
+          if (r.p.isGear && !gearHead) { gearHead = true; const gh = h('tr', 'cr-group'); const td0 = h('td', '', t('pl_gear_group')); td0.colSpan = 6; gh.appendChild(td0); tbl.appendChild(gh); }
           owed += r.owed; pencil += r.pencil;
           r.lines.forEach((l, i) => {
             const tr = h('tr', l.confirmed ? '' : 'pencil');
             tr.appendChild(h('td', i ? '' : 'cr-name', i ? '' : r.p.name));
-            tr.append(h('td', '', `${l.label} · ${l.task}${l.confirmed ? '' : ' (' + t('st_pencil') + ')'}`), h('td', 'n', String(l.days)), h('td', 'n', String(Math.round(l.hours * 10) / 10)), h('td', 'n', money(l.amount)));
+            tr.append(h('td', '', `${l.label} · ${l.task}${l.confirmed ? '' : ' (' + t('st_pencil') + ')'}`), h('td', 'n', String(l.days)), h('td', 'n', l.hours === '' ? '' : String(Math.round(l.hours * 10) / 10)), h('td', 'n', money(l.amount)));
             const td = h('td', 'n');
             if (!i) { const cb = h('input'); cb.type = 'checkbox'; const key = month + '|' + r.p.key; cb.checked = !!(P().paid || {})[key]; cb.onchange = () => { P().paid = P().paid || {}; if (cb.checked) P().paid[key] = true; else delete P().paid[key]; saver.changed(); }; td.appendChild(cb); }
             tr.appendChild(td);
@@ -774,6 +1063,8 @@
     pane.querySelector('.pl-add').onclick = () => editBooking(null);
     pane.querySelector('.fl-job').onclick = () => jobDialog(null);
     pane.querySelector('.fl-team').onclick = teamDialog;
+    pane.querySelector('.fl-gear').onclick = gearDialog;
+    pane.querySelector('.fl-dl').onclick = () => deadlineDialog(null);
     pane.querySelector('.fl-report').onclick = reportDialog;
     pane.querySelector('.fl-costs').onclick = () => { setView('showCosts', !P().showCosts); draw(); };
     pane.querySelectorAll('.fl-zoom button').forEach((b) => { b.onclick = () => { setView('zoom', b.dataset.z); scrollLeft = null; draw(); }; });
@@ -787,8 +1078,8 @@
         if (shared) {
           sharedData = await Store.sharedPlanner(shared);
         } else {
-          [projects] = await Promise.all([Store.planner(), saver.load(() => ({ bookings: [], jobs: [], team: [], paid: {}, zoom: 'days', view: 'people', snapshot: null }))]);
-          ['bookings', 'jobs', 'team'].forEach((k) => { if (!Array.isArray(P()[k])) P()[k] = []; });
+          [projects] = await Promise.all([Store.planner(), saver.load(() => ({ bookings: [], jobs: [], team: [], gear: [], deadlines: [], paid: {}, zoom: 'days', view: 'people', snapshot: null }))]);
+          ['bookings', 'jobs', 'team', 'gear', 'deadlines'].forEach((k) => { if (!Array.isArray(P()[k])) P()[k] = []; });
           if (!P().paid || typeof P().paid !== 'object') P().paid = {};
           projects.forEach((p) => { p.docs = p.docs || {}; });
         }
