@@ -12,8 +12,8 @@
   const FDX_TYPES = { 'Scene Heading': 'scene', Action: 'action', Character: 'character', Parenthetical: 'parenthetical', Dialogue: 'dialogue', Transition: 'transition', Shot: 'shot', General: 'action' };
   const FDX_NAMES = Object.fromEntries(Object.entries(FDX_TYPES).filter(([k]) => k !== 'General').map(([k, v]) => [v, k]));
   const h = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
-  const MAC = /Mac|iPhone|iPad/.test(navigator.platform || '');
-  const K = (s) => (MAC ? s.replace(/Ctrl\+/g, '⌘').replace(/Alt\+/g, '⌥').replace(/Shift\+/g, '⇧') : s);
+  const K = (s) => Hotkeys.fmt(s);
+  const hk = (id) => Hotkeys.keys(id)[0] || ''; // the (first) shortcut of an action, e.g. 'Alt+1'
   const blankDoc = () => ({ titlePage: { title: '', credit: '', author: '', source: '', draft: '', contact: '' }, elements: [{ t: 'scene', x: '' }], settings: { paper: 'a4', numbers: false, bold: true, breaks: true, marks: true }, revision: null });
 
   function mount(root, opts) {
@@ -59,7 +59,7 @@
               </div>
             </div>
             <button class="btn ghost se-help" data-i18n="help"></button>
-            <button class="btn ghost se-tools-btn" title="Alt+\\">🛠 <span data-i18n="wt_tools"></span></button>
+            <button class="btn ghost se-tools-btn">🛠 <span data-i18n="wt_tools"></span></button>
           </div>
           <div class="se-status" aria-live="polite"></div>
         </div>
@@ -69,7 +69,7 @@
           <button class="btn small ghost se-c-keep" data-i18n="conflict_keep"></button></div>
         <div class="se-body">
           <aside class="se-side">
-            <div class="se-tabs"><button class="on" data-tab="scenes" data-i18n="scenes_panel"></button><button data-tab="chars" data-i18n="characters_panel"></button><button data-tab="comments"><span data-i18n="comments"></span> <span class="cm-count"></span></button></div>
+            <div class="se-tabs"><button class="on" data-tab="scenes" data-i18n="scenes_panel"></button><button data-tab="chars" data-i18n="characters_panel"></button><button data-tab="comments"><span data-i18n="comments"></span> <span class="cm-count"></span></button><button class="se-side-tog" type="button"></button></div>
             <div class="se-list"></div>
           </aside>
           <div class="se-scroll">
@@ -93,7 +93,7 @@
 
     function fillTypeSelect() {
       typeSel.innerHTML = '';
-      ORDER.forEach((k, i) => { const o = h('option', '', `${t('el_' + k)}  (${K('Alt+' + (i + 1))})`); o.value = k; typeSel.appendChild(o); });
+      ORDER.forEach((k) => { const o = h('option', '', `${t('el_' + k)}${hk('type_' + k) ? '  (' + Hotkeys.label('type_' + k) + ')' : ''}`); o.value = k; typeSel.appendChild(o); });
     }
     fillTypeSelect();
 
@@ -364,10 +364,7 @@
         setType(c.i, e.shiftKey ? ORDER[(ORDER.indexOf(cur) + ORDER.length - 1) % ORDER.length] : TAB[cur], true);
         return;
       }
-      if (mod && /^[1-7]$/.test(e.key)) { e.preventDefault(); syncAll(); const c = caret(); if (c) setType(c.i, ORDER[Number(e.key) - 1], true); return; }
-      if (mod && !e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); syncAll(); restore(undo, redo); return; }
-      if (mod && (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))) { e.preventDefault(); restore(redo, undo); return; }
-      if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); save(); return; }
+      // Other shortcuts (line types, undo, save…) are handled by onKey below, through Hotkeys, so users can change them
     });
 
     paper.addEventListener('paste', (e) => { e.preventDefault(); pasteText((e.clipboardData || window.clipboardData).getData('text/plain')); });
@@ -483,9 +480,9 @@
       for (let k = i; k >= 0; k--) if (doc.elements[k] && doc.elements[k].t === 'scene') { s = k; break; }
       list.querySelectorAll('.se-item').forEach((b) => b.classList.toggle('on', Number(b.dataset.i) === s));
     }
-    root.querySelectorAll('.se-tabs button').forEach((b) => b.addEventListener('click', () => {
+    root.querySelectorAll('.se-tabs button[data-tab]').forEach((b) => b.addEventListener('click', () => {
       tab = b.dataset.tab;
-      root.querySelectorAll('.se-tabs button').forEach((x) => x.classList.toggle('on', x === b));
+      root.querySelectorAll('.se-tabs button[data-tab]').forEach((x) => x.classList.toggle('on', x === b));
       if (tab === 'comments') { const c = caret() || lastCaret; cmScene = sceneIdAt(c ? c.i : 0); loadComments(); }
       if (lastStats) drawList(lastStats);
     }));
@@ -778,44 +775,44 @@
       tools.innerHTML = '';
       const head = h('div', 'st-top');
       head.append(h('b', '', '🛠 ' + t('wt_tools')));
-      const keysBtn = h('button', 'icon st-topbtn', '⌨'); keysBtn.type = 'button'; keysBtn.title = `${t('wt_shortcuts')} (${K('Ctrl+/')})`; keysBtn.onclick = shortcutsDialog;
-      const hide = h('button', 'icon st-topbtn', '✕'); hide.type = 'button'; hide.title = `${t('wt_hide')} (${K('Alt+\\')})`; hide.onclick = () => toggleTools(false);
+      const keysBtn = h('button', 'icon st-topbtn', '⌨'); keysBtn.type = 'button'; keysBtn.title = `${t('wt_shortcuts')} (${Hotkeys.label('shortcuts')})`; keysBtn.onclick = shortcutsDialog;
+      const hide = h('button', 'icon st-topbtn', '✕'); hide.type = 'button'; hide.title = `${t('wt_hide')} (${Hotkeys.label('tools')})`; hide.onclick = () => toggleTools(false);
       head.append(keysBtn, hide);
       tools.appendChild(head);
       if (!readOnly) {
         const ty = section('wt_type', '¶');
         const list = h('div', 'st-types');
-        ORDER.forEach((k, i) => { const b = toolBtn(t('el_' + k), 'Alt+' + (i + 1), () => applyType(k), 'st-type'); b.dataset.k = k; list.appendChild(b); });
+        ORDER.forEach((k) => { const b = toolBtn(t('el_' + k), hk('type_' + k), () => applyType(k), 'st-type'); b.dataset.k = k; list.appendChild(b); });
         ty.append(list, h('p', 'st-hint', t('wt_type_hint')));
         const ed = section('wt_edit', '↶');
         const row = h('div', 'st-pair');
-        row.append(toolBtn('↶ ' + t('wt_undo'), 'Ctrl+Z', doUndo, 'st-undo'), toolBtn('↷ ' + t('wt_redo'), MAC ? 'Ctrl+Shift+Z' : 'Ctrl+Y', doRedo, 'st-redo'));
+        row.append(toolBtn('↶ ' + t('wt_undo'), hk('undo'), doUndo, 'st-undo'), toolBtn('↷ ' + t('wt_redo'), hk('redo'), doRedo, 'st-redo'));
         ed.appendChild(row);
       }
       const fs = section('wt_find_sec', '⌕');
-      const fake = toolBtn(t('wt_find_ph'), 'Ctrl+F', () => openFind(false), 'st-fakesearch');
+      const fake = toolBtn(t('wt_find_ph'), hk('find'), () => openFind(false), 'st-fakesearch');
       fs.appendChild(fake);
       findBox = h('div', 'st-find'); findBox.hidden = true; fs.appendChild(findBox); buildFind();
       const fr = h('div', 'st-pair');
-      if (!readOnly) fr.appendChild(toolBtn(t('wt_replace_short'), 'Ctrl+H', () => openFind(true)));
-      fr.appendChild(toolBtn(t('wt_goto_short'), 'Ctrl+G', gotoScene));
+      if (!readOnly) fr.appendChild(toolBtn(t('wt_replace_short'), hk('replace'), () => openFind(true)));
+      fr.appendChild(toolBtn(t('wt_goto_short'), hk('goto'), gotoScene));
       fs.appendChild(fr);
       const vw = section('wt_view', '◎');
       const z = h('div', 'st-zoom');
       const zl = h('span', 'st-zlabel', t('wt_zoom'));
       const seg = h('div', 'st-seg');
-      const zb = (txt, keys, fn, cls) => { const b = h('button', cls || '', txt); b.type = 'button'; b.title = keys ? `${txt === '−' ? t('wt_zoom_out') : txt === '+' ? t('wt_zoom_in') : t('wt_fit')} (${K(keys)})` : ''; b.addEventListener('mousedown', (e) => e.preventDefault()); b.onclick = fn; return b; };
-      seg.append(zb('−', 'Alt+-', () => zoomStep(-1)), h('span', 'st-zoom-val', Math.round(currentZoom * 100) + '%'), zb('+', 'Alt+=', () => zoomStep(1)), zb(t('wt_fit_short'), 'Alt+0', () => setZoom('fit'), 'st-fit'));
+      const zb = (txt, keys, fn, cls) => { const b = h('button', cls || '', txt); b.type = 'button'; b.title = `${txt === '−' ? t('wt_zoom_out') : txt === '+' ? t('wt_zoom_in') : t('wt_fit')}${keys ? ' (' + K(keys) + ')' : ''}`; b.addEventListener('mousedown', (e) => e.preventDefault()); b.onclick = fn; return b; };
+      seg.append(zb('−', hk('zoom_out'), () => zoomStep(-1)), h('span', 'st-zoom-val', Math.round(currentZoom * 100) + '%'), zb('+', hk('zoom_in'), () => zoomStep(1)), zb(t('wt_fit_short'), hk('zoom_fit'), () => setZoom('fit'), 'st-fit'));
       z.append(zl, seg);
-      vw.append(z, switchRow(t('wt_focus'), 'Ctrl+Shift+F', toggleFocus, 'st-focus'), switchRow(t('wt_typewriter'), 'Alt+Y', toggleTypewriter, 'st-tw'));
+      vw.append(z, switchRow(t('wt_focus'), hk('focus'), toggleFocus, 'st-focus'), switchRow(t('wt_typewriter'), hk('typewriter'), toggleTypewriter, 'st-tw'));
       const rv = section('wt_rev', '★');
       const card = h('div', 'st-rev'); card.append(h('i', 'st-sw'), h('div', 'st-rev-t'));
       card.lastChild.append(h('b', 'st-rev-l'), h('small', 'st-rev-n'));
       rv.appendChild(card);
-      rv.appendChild(switchRow(t('wt_marks'), 'Alt+M', toggleMarks, 'st-marks'));
-      const nav = h('div', 'st-pair'); nav.append(toolBtn('↑ ' + t('wt_prev_change'), 'Alt+↑', () => jumpChange(-1), 'st-chg'), toolBtn('↓ ' + t('wt_next_change'), 'Alt+↓', () => jumpChange(1), 'st-chg'));
+      rv.appendChild(switchRow(t('wt_marks'), hk('marks'), toggleMarks, 'st-marks'));
+      const nav = h('div', 'st-pair'); nav.append(toolBtn('↑ ' + t('wt_prev_change'), hk('prev_change'), () => jumpChange(-1), 'st-chg'), toolBtn('↓ ' + t('wt_next_change'), hk('next_change'), () => jumpChange(1), 'st-chg'));
       rv.appendChild(nav);
-      if (!readOnly) rv.appendChild(toolBtn(t('rev_start'), 'Alt+R', startRevision, 'st-revstart'));
+      if (!readOnly) rv.appendChild(toolBtn(t('rev_start'), hk('new_revision'), startRevision, 'st-revstart'));
       if (!readOnly) {
         const ss = section('wt_session', '✎');
         ss.appendChild(h('div', 'st-stats'));
@@ -873,7 +870,7 @@
       const next = d > 0 ? ZOOMS.find((x) => x > currentZoom + 0.005) || ZOOMS[ZOOMS.length - 1] : [...ZOOMS].reverse().find((x) => x < currentZoom - 0.005) || ZOOMS[0];
       setZoom(next);
     }
-    function toggleFocus() { focusMode = !focusMode; document.body.classList.toggle('se-focus', focusMode); fit(); refresh(); updateTools(); if (focusMode) Production.toast(t('wt_focus_on', { k: K('Ctrl+Shift+F') })); }
+    function toggleFocus() { focusMode = !focusMode; document.body.classList.toggle('se-focus', focusMode); fit(); refresh(); updateTools(); if (focusMode) Production.toast(t('wt_focus_on', { k: Hotkeys.label('focus') })); }
     function centerCaret() {
       const sel = getSelection(); if (!sel.rangeCount) return;
       let rect = sel.getRangeAt(0).getBoundingClientRect();
@@ -1027,61 +1024,107 @@
       });
       setTimeout(() => { inp.focus(); inp.select(); }, 40);
     }
+    // All shortcuts, and changing them: click a shortcut, press the new keys (Esc cancels)
     function shortcutsDialog() {
       const box = h('div', 'st-keys');
-      const group = (title, rows) => {
-        box.appendChild(h('h3', '', title));
-        const tb = h('table');
-        rows.forEach(([what, ...keys]) => { const tr = h('tr'); tr.appendChild(h('td', '', what)); const td = h('td'); keys.forEach((k, i) => { if (i) td.append(' / '); td.appendChild(kbd(k)); }); tr.appendChild(td); tb.appendChild(tr); });
-        box.appendChild(tb);
+      const msg = h('p', 'st-kmsg');
+      let capture = null;
+      const listener = (e) => {
+        if (!box.isConnected) { window.removeEventListener('keydown', listener, true); return; }
+        if (!capture) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (e.key === 'Escape') { capture = null; msg.textContent = ''; draw(); return; }
+        const c = Hotkeys.combo(e); if (!c) return; // just Ctrl / Alt / Shift so far
+        const pr = Hotkeys.problem(c);
+        if (pr) { msg.textContent = t(pr, { k: K(c) }); msg.className = 'st-kmsg bad'; return; }
+        const id = capture; capture = null;
+        const taken = Hotkeys.set(id, c);
+        const name = (x) => t(Hotkeys.ACTIONS.find((a) => a[0] === x)[2]);
+        msg.textContent = t('hk_set', { a: name(id), k: K(c) }) + (taken.length ? ' ' + t('hk_moved', { a: taken.map(name).join(', ') }) : '');
+        msg.className = 'st-kmsg ok';
+        draw();
       };
-      if (!readOnly) {
-        group(t('wt_type'), [...ORDER.map((k, i) => [t('el_' + k), 'Alt+' + (i + 1), 'Ctrl+' + (i + 1)]), [t('wt_sc_tab'), 'Tab', 'Shift+Tab'], [t('wt_sc_enter'), 'Enter']]);
-        group(t('wt_edit'), [[t('wt_undo'), 'Ctrl+Z'], [t('wt_redo'), 'Ctrl+Y', 'Ctrl+Shift+Z'], [t('wt_sc_save'), 'Ctrl+S']]);
-      }
-      group(t('wt_find_sec'), [[t('wt_find'), 'Ctrl+F'], ...(readOnly ? [] : [[t('wt_replace'), 'Ctrl+H']]), [t('wt_sc_next'), 'F3', 'Enter'], [t('wt_sc_prev'), 'Shift+F3', 'Shift+Enter'], [t('wt_goto'), 'Ctrl+G']]);
-      group(t('wt_view'), [[t('wt_zoom_in'), 'Alt+='], [t('wt_zoom_out'), 'Alt+-'], [t('wt_fit'), 'Alt+0'], [t('wt_focus'), 'Ctrl+Shift+F', 'Esc'], [t('wt_typewriter'), 'Alt+Y'], [t('wt_tools'), 'Alt+\\']]);
-      group(t('wt_rev'), [[t('wt_marks'), 'Alt+M'], [t('wt_next_change'), 'Alt+↓'], [t('wt_prev_change'), 'Alt+↑'], ...(readOnly ? [] : [[t('rev_start'), 'Alt+R']])]);
-      box.appendChild(h('p', 'muted small', t('wt_sc_note')));
+      window.addEventListener('keydown', listener, true);
+      const draw = () => {
+        box.innerHTML = '';
+        box.appendChild(h('p', 'muted small', t('hk_intro')));
+        box.appendChild(msg);
+        const groups = [...new Set(Hotkeys.ACTIONS.map((a) => a[1]))];
+        groups.forEach((g) => {
+          const rows = Hotkeys.ACTIONS.filter((a) => a[1] === g && !(readOnly && WRITE_ONLY.has(a[0])));
+          if (!rows.length) return;
+          box.appendChild(h('h3', '', t(g)));
+          const tb = h('table');
+          rows.forEach(([id, , lab]) => {
+            const tr = h('tr'); tr.appendChild(h('td', '', t(lab)));
+            const td = h('td');
+            const chip = h('button', 'st-kchip' + (capture === id ? ' cap' : '') + (Hotkeys.isCustom(id) ? ' custom' : '')); chip.type = 'button';
+            if (capture === id) chip.textContent = t('hk_press');
+            else { const ks = Hotkeys.keys(id); if (!ks.length) chip.textContent = t('hk_none'); ks.forEach((k, i) => { if (i) chip.append(' / '); chip.appendChild(kbd(k)); }); }
+            chip.title = t('hk_change');
+            chip.onclick = () => { capture = capture === id ? null : id; msg.textContent = capture ? t('hk_press_hint') : ''; msg.className = 'st-kmsg'; draw(); };
+            td.appendChild(chip);
+            if (Hotkeys.isCustom(id)) { const r = h('button', 'icon st-kreset', '↺'); r.type = 'button'; r.title = t('hk_reset'); r.onclick = () => { Hotkeys.reset(id); draw(); }; td.appendChild(r); }
+            tr.appendChild(td); tb.appendChild(tr);
+          });
+          box.appendChild(tb);
+        });
+        // Keys that always work the same way
+        box.appendChild(h('h3', '', t('hk_fixed')));
+        const fx = h('table');
+        [[t('wt_sc_tab'), 'Tab', 'Shift+Tab'], [t('wt_sc_enter'), 'Enter'], [t('wt_sc_break'), 'Shift+Enter'], [t('wt_sc_esc'), 'Esc']].forEach(([what, ...ks]) => {
+          if (readOnly && what !== t('wt_sc_esc')) return;
+          const tr = h('tr'); tr.appendChild(h('td', '', what)); const td = h('td', 'st-kfixed'); ks.forEach((k, i) => { if (i) td.append(' / '); td.appendChild(kbd(k)); }); tr.appendChild(td); fx.appendChild(tr);
+        });
+        box.appendChild(fx);
+        const foot = h('div', 'st-kfoot');
+        foot.appendChild(h('span', 'muted small', t('hk_saved_note')));
+        if (Hotkeys.ACTIONS.some((a) => Hotkeys.isCustom(a[0]))) { const ra = h('button', 'btn ghost small', '↺ ' + t('hk_reset_all')); ra.type = 'button'; ra.onclick = () => { Hotkeys.reset(); msg.textContent = ''; draw(); }; foot.appendChild(ra); }
+        box.appendChild(foot);
+        box.appendChild(h('p', 'muted small', t('wt_sc_note')));
+      };
+      draw();
       const close = App.dialog(t('wt_sc_title'), box, t('back'), () => {});
       close.el.querySelector('.modal-actions .btn.ghost').hidden = true;
       close.el.classList.add('wide');
     }
-    // Shortcuts that work anywhere on the Script page (the script's own keys are handled first, in the editor)
+    // Shortcuts that work anywhere on the Script page (Enter / Tab / autocomplete are handled in the editor itself)
+    const HANDLERS = {
+      ...Object.fromEntries(ORDER.map((k) => ['type_' + k, () => applyType(k)])),
+      undo: doUndo, redo: doRedo, save: () => save(),
+      find: () => openFind(false), replace: () => openFind(true), find_next: () => findStep(1, true), find_prev: () => findStep(-1, true), goto: gotoScene,
+      zoom_in: () => zoomStep(1), zoom_out: () => zoomStep(-1), zoom_fit: () => setZoom('fit'), focus: toggleFocus, typewriter: toggleTypewriter,
+      tools: () => toggleTools(), scenes_panel: () => toggleSide(), marks: toggleMarks, next_change: () => jumpChange(1), prev_change: () => jumpChange(-1),
+      new_revision: startRevision, shortcuts: shortcutsDialog,
+    };
+    const WRITE_ONLY = new Set([...ORDER.map((k) => 'type_' + k), 'undo', 'redo', 'save', 'replace', 'new_revision']);
+    const NOT_IN_FIELDS = new Set([...ORDER.map((k) => 'type_' + k), 'undo', 'redo']); // in the find box, Ctrl+Z undoes the typing there
     const onKey = (e) => {
       if (e.defaultPrevented || document.querySelector('.modal-back')) return;
-      const mod = e.ctrlKey || e.metaKey, key = e.key, code = e.code;
       const inPaper = document.activeElement === paper;
       const inField = !inPaper && /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
-      const stop = (fn) => { e.preventDefault(); fn(); };
-      if (mod && e.shiftKey && !e.altKey && code === 'KeyF') return stop(toggleFocus);
-      if (mod && !e.shiftKey && !e.altKey && code === 'KeyF') return stop(() => openFind(false));
-      if (mod && !e.altKey && code === 'KeyH' && !readOnly) return stop(() => openFind(true));
-      if (mod && !e.altKey && code === 'KeyG') return stop(gotoScene);
-      if (mod && (code === 'Slash' || key === '/')) return stop(shortcutsDialog);
-      if (key === 'F3') return stop(() => findStep(e.shiftKey ? -1 : 1, true));
-      if (key === 'Escape' && focusMode && !ac) return stop(toggleFocus);
-      if (e.altKey && !mod) {
-        const digit = /^Digit([1-7])$/.exec(code);
-        if (digit && !readOnly) return stop(() => applyType(ORDER[Number(digit[1]) - 1]));
-        if (code === 'Equal' || code === 'NumpadAdd') return stop(() => zoomStep(1));
-        if (code === 'Minus' || code === 'NumpadSubtract') return stop(() => zoomStep(-1));
-        if (code === 'Digit0' || code === 'Numpad0') return stop(() => setZoom('fit'));
-        if (code === 'KeyM') return stop(toggleMarks);
-        if (code === 'KeyY') return stop(toggleTypewriter);
-        if (code === 'ArrowDown') return stop(() => jumpChange(1));
-        if (code === 'ArrowUp') return stop(() => jumpChange(-1));
-        if (code === 'KeyR' && !readOnly) return stop(startRevision);
-        if (code === 'Backslash' || code === 'IntlBackslash') return stop(() => toggleTools());
-      }
-      if (!inPaper && !inField && mod && !readOnly) {
-        if (/^[1-7]$/.test(key)) return stop(() => applyType(ORDER[Number(key) - 1]));
-        if (!e.shiftKey && code === 'KeyZ') return stop(doUndo);
-        if (code === 'KeyY' || (e.shiftKey && code === 'KeyZ')) return stop(doRedo);
-      }
+      if (e.key === 'Escape' && focusMode && !ac) { e.preventDefault(); toggleFocus(); return; }
+      const id = Hotkeys.find(e, Object.keys(HANDLERS));
+      if (!id || (readOnly && WRITE_ONLY.has(id)) || (inField && NOT_IN_FIELDS.has(id))) return;
+      e.preventDefault();
+      HANDLERS[id]();
     };
+    // Collapse / expand the Scenes · Characters · Comments list (remembered in this browser)
+    const sideBtn = $('.se-side-tog');
+    function toggleSide(show) {
+      const se = root.querySelector('.se');
+      const min = show === undefined ? !se.classList.contains('side-min') : !show;
+      se.classList.toggle('side-min', min); setPref('side_min', min);
+      sideBtn.textContent = min ? '»' : '«';
+      sideBtn.title = (min ? t('wt_side_show') : t('wt_side_hide')) + (hk('scenes_panel') ? ` (${Hotkeys.label('scenes_panel')})` : '');
+      fit(); refresh();
+    }
+    sideBtn.onclick = () => toggleSide();
+    toggleSide(!pref('side_min', false));
+    const offHotkeys = Hotkeys.onChange(() => { fillTypeSelect(); drawTools(); $('.se-tools-btn').title = Hotkeys.label('tools'); });
     document.addEventListener('keydown', onKey);
     $('.se-tools-btn').addEventListener('click', () => toggleTools());
+    $('.se-tools-btn').title = Hotkeys.label('tools');
     drawTools();
     toggleTools(!!pref('tools', window.innerWidth >= 1280));
 
@@ -1114,7 +1157,7 @@
     })();
 
     return {
-      relabel() { fillTypeSelect(); I18N.apply(root); drawTools(); setStatus(lastStatus[0], lastStatus[1]); refresh(); onSel(); },
+      relabel() { fillTypeSelect(); I18N.apply(root); drawTools(); toggleSide(!root.querySelector('.se').classList.contains('side-min')); setStatus(lastStatus[0], lastStatus[1]); refresh(); onSel(); },
       async flush() { clearTimeout(saveTimer); while (saving) await new Promise((r) => setTimeout(r, 50)); if (dirty) await save(); },
       destroy() {
         if (dirty) save();
@@ -1123,6 +1166,7 @@
         document.removeEventListener('selectionchange', onSel);
         document.removeEventListener('click', closeMenus);
         document.removeEventListener('keydown', onKey);
+        offHotkeys();
         document.body.classList.remove('se-focus');
         clearFindPaint();
       },

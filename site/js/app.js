@@ -64,7 +64,7 @@
     (crumbs || []).forEach((x) => { c.append(h('span', 'sep', '/')); if (x.href) { const a = h('a', '', x.text); a.href = x.href; c.append(a); } else c.append(h('span', 'here', x.text)); });
     bar.appendChild(c);
     const right = h('div', 'top-right');
-    right.appendChild(langSwitch());
+    right.append(Theme.button(), langSwitch());
     if (user) {
       const wrap = h('div', 'menu-wrap');
       const btn = h('button', 'avatar', (user.name || '?').slice(0, 1).toUpperCase());
@@ -231,6 +231,7 @@
       try {
         if (mode === 'register') await Store.register({ ...data, lang: I18N.lang }); else await Store.login(data);
         user = await Store.start();
+        Hotkeys.load();
     const q = new URLSearchParams(location.search);
     if (q.get('payment')) {
       setTimeout(() => Production.toast(t(q.get('payment') === 'return' ? 'pay_return' : 'pay_cancelled')), 600);
@@ -364,7 +365,7 @@
     });
     // Collapse / expand the module menu (remembered in this browser; Ctrl+\)
     const tog = h('button', 'rail-toggle'); tog.type = 'button';
-    const setTog = () => { const min = ws.classList.contains('rail-min'); tog.textContent = min ? '»' : '« ' + t('rail_hide'); tog.title = (min ? t('rail_show') : t('rail_hide')) + ' (Ctrl+\\)'; };
+    const setTog = () => { const min = ws.classList.contains('rail-min'); tog.textContent = min ? '»' : '« ' + t('rail_hide'); tog.title = (min ? t('rail_show') : t('rail_hide')) + ` (${Hotkeys.label('rail')})`; };
     tog.onclick = () => toggleRail(); setTog(); tog.dataset.sync = '1';
     rail.appendChild(tog);
     const pane = h('section', 'pane');
@@ -397,11 +398,11 @@
     ws.classList.toggle('rail-min', min);
     try { localStorage.setItem('draaiboek_rail_min', min ? '1' : '0'); } catch (e) { /* storage off */ }
     const tog = ws.querySelector('.rail-toggle');
-    if (tog) { tog.textContent = min ? '»' : '« ' + t('rail_hide'); tog.title = (min ? t('rail_show') : t('rail_hide')) + ' (Ctrl+\\)'; }
+    if (tog) { tog.textContent = min ? '»' : '« ' + t('rail_hide'); tog.title = (min ? t('rail_show') : t('rail_hide')) + ` (${Hotkeys.label('rail')})`; }
     window.dispatchEvent(new Event('resize')); // let the page (e.g. the script) re-fit
   }
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'Backslash' || e.code === 'IntlBackslash') && document.querySelector('.ws') && !document.querySelector('.modal-back')) { e.preventDefault(); toggleRail(); }
+    if (!e.defaultPrevented && Hotkeys.match(e, 'rail') && document.querySelector('.ws') && !document.querySelector('.modal-back')) { e.preventDefault(); toggleRail(); }
   });
 
   // ---------- Router ----------
@@ -416,7 +417,7 @@
         document.querySelectorAll('.rail-group').forEach((g, i) => { g.textContent = t(MODULES[i].group); });
         document.querySelectorAll('.rail-item .badge').forEach((b) => { b.textContent = t('soon_badge'); });
         document.querySelectorAll('.rail-item').forEach((a) => { a.title = t('mod_' + a.getAttribute('href').split('/').pop()); });
-        const rt = document.querySelector('.rail-toggle'); if (rt) { const min = document.querySelector('.ws').classList.contains('rail-min'); rt.textContent = min ? '»' : '« ' + t('rail_hide'); rt.title = (min ? t('rail_show') : t('rail_hide')) + ' (Ctrl+\\)'; }
+        const rt = document.querySelector('.rail-toggle'); if (rt) { const min = document.querySelector('.ws').classList.contains('rail-min'); rt.textContent = min ? '»' : '« ' + t('rail_hide'); rt.title = (min ? t('rail_show') : t('rail_hide')) + ` (${Hotkeys.label('rail')})`; }
         current.relabel();
         return;
       }
@@ -462,6 +463,7 @@
       b.append(h('p', '', t('srv_trouble')), r); view.appendChild(b);
       return;
     }
+    if (user && !user.local) Hotkeys.load();
     if (user && user.lang && (user.lang === 'en' || user.lang === 'af') && !(() => { try { return localStorage.getItem('draaiboek_lang'); } catch (e) { return null; } })()) I18N.setLang(user.lang);
     route();
   })();

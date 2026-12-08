@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <script>try{var t=localStorage.getItem('draaiboek_theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.dataset.theme=t;}catch(e){}</script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Draaiboek: write, plan and shoot</title>
   <meta name="description" content="Screenwriting and production planning in English and Afrikaans: script, breakdown, shot list, storyboard, schedule, call sheets and budget in one place.">
@@ -36,7 +37,7 @@
   <div class="land">
     <nav class="land-nav">
       <a class="brand" href="./"><img src="favicon.svg" alt="" width="30" height="30"><span>Draaiboek</span></a>
-      <div class="top-right"><div class="lang" id="lang"></div><a class="btn ghost" href="app.html" data-i18n="l_signin"></a></div>
+      <div class="top-right"><span data-theme-slot></span><div class="lang" id="lang"></div><a class="btn ghost" href="app.html" data-i18n="l_signin"></a></div>
     </nav>
     <section class="hero">
       <div>
@@ -59,6 +60,7 @@
     <footer>© <span id="yr"></span> Fischbowl Productions · <span data-i18n="l_made"></span> · <a href="privacy.html" id="pv"></a></footer>
   </div>
   <script src="js/i18n.js"></script>
+  <script src="js/theme.js"></script>
   <script>
     (function () {
       const L = {
@@ -83,9 +85,9 @@
         document.querySelectorAll('[data-i18n-html]').forEach((e) => { e.innerHTML = L[lg][e.dataset.i18nHtml]; });
         document.getElementById('pv').textContent = I18N.t('privacy');
         const box = document.getElementById('feats'); box.innerHTML = '';
-        F.forEach(([ic, key, txt, soon]) => {
+        F.forEach(([ic, key, txt]) => { // every module is built now, so no more "soon" labels
           const d = document.createElement('div'); d.className = 'feat';
-          d.innerHTML = `<div class="ic">${ic}</div><b>${I18N.t(key)}${soon ? `<span class="soon-pill">${I18N.t('soon_badge')}</span>` : ''}</b><span>${txt[lg]}</span>`;
+          d.innerHTML = `<div class="ic">${ic}</div><b>${I18N.t(key)}</b><span>${txt[lg]}</span>`;
           box.appendChild(d);
         });
         const sw = document.getElementById('lang'); sw.innerHTML = '';

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <script>try{var t=localStorage.getItem('draaiboek_theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.dataset.theme=t;}catch(e){}</script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Draaiboek: privacy notice</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -20,11 +21,12 @@
   <div class="doc">
     <nav class="land-nav">
       <a class="brand" href="./"><img src="favicon.svg" alt="" width="30" height="30"><span>Draaiboek</span></a>
-      <div class="top-right"><div class="lang" id="lang"></div><a class="btn ghost" href="app.html" id="open"></a></div>
+      <div class="top-right"><span data-theme-slot></span><div class="lang" id="lang"></div><a class="btn ghost" href="app.html" id="open"></a></div>
     </nav>
     <main id="body"></main>
   </div>
   <script src="js/i18n.js"></script>
+  <script src="js/theme.js"></script>
   <script>
     (function () {
       const C = {
