@@ -352,15 +352,21 @@
     const ws = h('div', 'ws' + (App.readOnly ? ' ro' : ''));
     if (App.readOnly) view.appendChild(h('div', 'ro-banner', t('view_only')));
     const rail = h('nav', 'rail');
+    if (railMin()) ws.classList.add('rail-min');
     MODULES.forEach((g) => {
       rail.appendChild(h('div', 'rail-group', t(g.group)));
       g.items.forEach(([k, icon]) => {
-        const a = h('a', 'rail-item' + (k === mod ? ' on' : '')); a.href = `#/p/${id}/${k}`;
+        const a = h('a', 'rail-item' + (k === mod ? ' on' : '')); a.href = `#/p/${id}/${k}`; a.title = t('mod_' + k);
         a.append(h('span', 'ri-icon', icon), h('span', 'ri-text', t('mod_' + k)));
         if (!BUILT[k]) a.append(h('span', 'badge', t('soon_badge')));
         rail.appendChild(a);
       });
     });
+    // Collapse / expand the module menu (remembered in this browser; Ctrl+\)
+    const tog = h('button', 'rail-toggle'); tog.type = 'button';
+    const setTog = () => { const min = ws.classList.contains('rail-min'); tog.textContent = min ? '»' : '« ' + t('rail_hide'); tog.title = (min ? t('rail_show') : t('rail_hide')) + ' (Ctrl+\\)'; };
+    tog.onclick = () => toggleRail(); setTog(); tog.dataset.sync = '1';
+    rail.appendChild(tog);
     const pane = h('section', 'pane');
     ws.append(rail, pane);
     view.appendChild(ws);
@@ -383,6 +389,21 @@
     current = Planner.mount(pane, sharedOwner ? { shared: sharedOwner } : {});
   }
 
+  // ---------- Module menu collapse (all project pages) ----------
+  const railMin = () => { try { return localStorage.getItem('draaiboek_rail_min') === '1'; } catch (e) { return false; } };
+  function toggleRail() {
+    const ws = document.querySelector('.ws'); if (!ws) return;
+    const min = !ws.classList.contains('rail-min');
+    ws.classList.toggle('rail-min', min);
+    try { localStorage.setItem('draaiboek_rail_min', min ? '1' : '0'); } catch (e) { /* storage off */ }
+    const tog = ws.querySelector('.rail-toggle');
+    if (tog) { tog.textContent = min ? '»' : '« ' + t('rail_hide'); tog.title = (min ? t('rail_show') : t('rail_hide')) + ' (Ctrl+\\)'; }
+    window.dispatchEvent(new Event('resize')); // let the page (e.g. the script) re-fit
+  }
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === 'Backslash' || e.code === 'IntlBackslash') && document.querySelector('.ws') && !document.querySelector('.modal-back')) { e.preventDefault(); toggleRail(); }
+  });
+
   // ---------- Router ----------
   async function route(keep) {
     if (current) {
@@ -394,6 +415,8 @@
         document.querySelectorAll('.rail-item .ri-text').forEach((s) => { const k = s.parentElement.getAttribute('href').split('/').pop(); s.textContent = t('mod_' + k); });
         document.querySelectorAll('.rail-group').forEach((g, i) => { g.textContent = t(MODULES[i].group); });
         document.querySelectorAll('.rail-item .badge').forEach((b) => { b.textContent = t('soon_badge'); });
+        document.querySelectorAll('.rail-item').forEach((a) => { a.title = t('mod_' + a.getAttribute('href').split('/').pop()); });
+        const rt = document.querySelector('.rail-toggle'); if (rt) { const min = document.querySelector('.ws').classList.contains('rail-min'); rt.textContent = min ? '»' : '« ' + t('rail_hide'); rt.title = (min ? t('rail_show') : t('rail_hide')) + ' (Ctrl+\\)'; }
         current.relabel();
         return;
       }
