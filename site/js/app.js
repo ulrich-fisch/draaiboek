@@ -72,7 +72,7 @@
       m.append(h('div', 'menu-head', user.name + (user.email ? ' · ' + user.email : '')));
       if (!user.local) {
         const pl = h('button', 'menu-plan');
-        pl.append(h('span', '', t('plan') + ': '), h('b', user.plan === 'pro' ? 'pro' : '', user.plan === 'pro' ? t('plan_pro') : t('plan_free')));
+        pl.append(h('span', '', t('plan') + ': '), h('b', user.plan === 'free' ? '' : 'pro', user.plan === 'pro' ? t('plan_pro') : user.plan === 'trial' ? `${t('plan_trial_name')} · ${t('plan_trial_days', { n: user.trial_days_left })}` : t('plan_free')));
         if (user.plan !== 'pro') pl.append(h('span', 'up', ' · ' + t('upgrade')));
         pl.onclick = () => plansDialog();
         m.appendChild(pl);
@@ -105,6 +105,7 @@
   function plansDialog(reason) {
     const box = h('div', 'plans');
     if (reason) box.appendChild(h('p', 'note', reason));
+    if (user.plan === 'trial') box.appendChild(h('p', 'note trial-note', t('plan_trial_left', { n: user.trial_days_left })));
     const pro = user.plan === 'pro';
     const card = (name, list, current, extra) => {
       const c = h('div', 'plan-card' + (current ? ' current' : ''));
@@ -142,8 +143,9 @@
       buy.appendChild(c);
     } else buy.appendChild(h('small', 'muted', t('plan_owner')));
     const grid = h('div', 'plan-grid');
-    grid.append(card(t('plan_free'), t('plan_free_list'), !pro), card(t('plan_pro'), t('plan_pro_list'), pro, buy));
+    grid.append(card(t('plan_free'), t('plan_free_list'), user.plan === 'free'), card(user.plan === 'trial' ? `${t('plan_pro')} (${t('plan_trial_name')})` : t('plan_pro'), t('plan_pro_list'), pro || user.plan === 'trial', buy));
     box.appendChild(grid);
+    if (user.plan !== 'pro') box.appendChild(h('p', 'muted small', t('plan_trial_info')));
     const close = dialog(t('plan_title'), box, t('back'), () => {});
     close.el.classList.add('wide');
     close.el.querySelector('.modal-actions .btn.ghost').hidden = true;
@@ -281,6 +283,18 @@
     actions.append(plan, nb); head.appendChild(actions);
     main.appendChild(head);
     if (user.local) main.appendChild(h('p', 'note', t('preview_note')));
+    if (user.plan === 'trial') {
+      const tn = h('p', 'note trial-note'); tn.append(t('plan_trial_left', { n: user.trial_days_left }) + ' ');
+      const up = h('a', '', t('upgrade')); up.href = '#'; up.onclick = (e) => { e.preventDefault(); plansDialog(); }; tn.appendChild(up);
+      main.appendChild(tn);
+    }
+    // Crew planners other people shared with me
+    Store.sharedPlanners().then((list) => {
+      if (!list.length) return;
+      const row = h('div', 'shared-planners'); row.appendChild(h('span', 'muted small', t('team_schedules') + ':'));
+      list.forEach((x) => { const a = h('a', 'btn ghost small', '▤ ' + x.name); a.href = `#/planner/shared/${x.owner}`; row.appendChild(a); });
+      head.after(row);
+    }).catch(() => {});
     const grid = h('div', 'grid');
     main.appendChild(grid);
     view.appendChild(main);
@@ -355,19 +369,19 @@
     pane.appendChild(box);
   }
 
-  function planner() {
+  function planner(sharedOwner) {
     App.readOnly = false;
     view.innerHTML = '';
-    view.appendChild(topbar([{ text: t('all_projects'), href: '#/' }, { text: t('nav_bookings') }]));
+    view.appendChild(topbar([{ text: t('all_projects'), href: '#/' }, { text: sharedOwner ? t('team_schedules') : t('nav_bookings') }]));
     const pane = h('main', 'pane solo');
     view.appendChild(pane);
-    current = Planner.mount(pane);
+    current = Planner.mount(pane, sharedOwner ? { shared: sharedOwner } : {});
   }
 
   // ---------- Router ----------
   async function route(keep) {
     if (current) {
-      if (keep && current.relabel && (/#\/p\/\d+\/[a-z]+/.test(location.hash) || location.hash === '#/planner')) { // language switch: keep the module open, just relabel
+      if (keep && current.relabel && (/#\/p\/\d+\/[a-z]+/.test(location.hash) || location.hash.startsWith('#/planner'))) { // language switch: keep the module open, just relabel
         const shareBtn = document.querySelector('.share-btn');
         document.querySelectorAll('.topbar').forEach((b) => b.replaceWith(topbarFor()));
         if (shareBtn) { shareBtn.textContent = shareBtn.textContent.startsWith('👥 ') && currentProject ? (currentProject.role === 'owner' ? '👥 ' + t('share') : '👥 ' + t(currentProject.role === 'viewer' ? 'role_viewer' : 'role_editor')) : shareBtn.textContent; document.querySelector('.top-right').prepend(shareBtn); }
@@ -386,11 +400,14 @@
     const m = location.hash.match(/^#\/p\/(\d+)\/([a-z]+)/);
     if (m) return workspace(Number(m[1]), m[2]);
     if (location.hash === '#/planner') return planner();
+    const sp = location.hash.match(/^#\/planner\/shared\/(\d+)$/);
+    if (sp) return planner(Number(sp[1]));
     return dashboard();
   }
   let lastProjectTitle = '';
   function topbarFor() {
     if (location.hash === '#/planner') return topbar([{ text: t('all_projects'), href: '#/' }, { text: t('nav_bookings') }]);
+    if (location.hash.startsWith('#/planner/shared')) return topbar([{ text: t('all_projects'), href: '#/' }, { text: t('team_schedules') }]);
     const here = document.querySelector('.crumbs .here');
     lastProjectTitle = here ? here.textContent : lastProjectTitle;
     return topbar([{ text: t('all_projects'), href: '#/' }, { text: lastProjectTitle }]);

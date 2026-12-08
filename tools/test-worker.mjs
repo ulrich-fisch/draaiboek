@@ -134,7 +134,10 @@ globalThis.fetch = realFetch; delete env.RESEND_API_KEY; delete env.MAIL_FROM;
 // ---- Phase 5: plans, team sharing, comments, PayFast ----
 r = await post('/api/register', { email: 'owner@fischbowl.co.za', name: 'Owner', password: 'password-o' }); const O = ck(r);
 let meO = await (await call('/api/me', {}, O)).json();
-t('new user is on free plan with 3-project limit', meO.plan === 'free' && meO.limits.projects === 3 && meO.payments === false);
+t('new user starts a 14-day Pro trial, still capped at 3 projects', meO.plan === 'trial' && meO.trial_days_left === 14 && meO.limits.projects === 3 && meO.payments === false);
+sql.prepare("UPDATE users SET trial_ends = ? WHERE email = 'owner@fischbowl.co.za'").run(Date.now() - 1000);
+meO = await (await call('/api/me', {}, O)).json();
+t('after the trial the plan is free', meO.plan === 'free' && meO.trial_days_left === 0);
 for (let i = 1; i <= 3; i++) await post('/api/projects', { title: 'Free ' + i }, O);
 t('4th project needs Pro (402)', (await post('/api/projects', { title: 'Free 4' }, O)).status === 402);
 const OP = (await (await call('/api/projects', {}, O)).json()).projects[0];
@@ -173,22 +176,51 @@ t('outsider cannot comment', (await post(`/api/projects/${OP.id}/comments`, { te
 t('viewer can leave', (await post(`/api/projects/${OP.id}/members/remove`, { email: 'viewer@x.co' }, V)).status === 200);
 t('after leaving no access', (await call(OD, {}, V)).status === 404);
 t('editor cannot remove others', (await post(`/api/projects/${OP.id}/members/remove`, { email: 'someone@x.co' }, FR)).status === 403);
+// Planner sharing (owner is Pro through OWNER_EMAIL here)
+const snap = { at: 1, rows: [{ name: 'Friend', role: 'Editor', bars: [{ label: 'Pa Vir Kersfees', sub: 'Editing', start: '2027-01-04', end: '2027-01-06', hours: 4 }] }] };
+r = await post('/api/me/docs/planner', { data: { bookings: [], jobs: [{ id: 'j1', name: 'Secret client job' }], team: [{ id: 't1', name: 'Friend', email: 'FRIEND@x.co', share: true }, { id: 't2', name: 'Noshare', email: 'viewer@x.co', share: false }], snapshot: snap }, version: 0 }, O);
+t('owner saves planner with team', r.status === 200);
+let sh = (await (await call('/api/planner/shared', {}, FR)).json()).planners;
+t('team member sees the shared planner', sh.length === 1 && sh[0].name === 'Owner');
+const spl = await (await call(`/api/planner/shared/${sh[0].owner}`, {}, FR)).json();
+t('shared planner returns only the snapshot', spl.snapshot.rows[0].bars[0].hours === 4 && spl.jobs === undefined && JSON.stringify(spl).indexOf('Secret client job') === -1);
+t('unshared person sees nothing', (await (await call('/api/planner/shared', {}, V)).json()).planners.length === 0 && (await call(`/api/planner/shared/${sh[0].owner}`, {}, V)).status === 404);
+await post('/api/me/docs/planner', { data: { team: [], snapshot: snap }, version: 1 }, O);
+t('removing share revokes access', (await call(`/api/planner/shared/${sh[0].owner}`, {}, FR)).status === 404);
+sql.prepare("UPDATE users SET trial_ends = ? WHERE email = 'friend@x.co'").run(Date.now() - 1000);
+r = await post('/api/me/docs/planner', { data: { team: [{ name: 'Owner', email: 'owner@fischbowl.co.za', share: true }] }, version: 0 }, FR);
+t('free user cannot share planner', r.status === 200 && (await (await call('/api/planner/shared', {}, O)).json()).planners.length === 0);
+
+// Trial users can share (Pro features) but can't go past 3 projects
+r = await post('/api/register', { email: 'trial@x.co', name: 'Trial', password: 'password-t' }); const TR = ck(r);
+for (let i = 1; i <= 3; i++) await post('/api/projects', { title: 'Trial ' + i }, TR);
+t('trial: 4th project still needs Pro', (await post('/api/projects', { title: 'Trial 4' }, TR)).status === 402);
+const TP = (await (await call('/api/projects', {}, TR)).json()).projects[0];
+t('trial: can share a project', (await post(`/api/projects/${TP.id}/members`, { email: 'viewer@x.co', role: 'viewer' }, TR)).status === 200);
+await post('/api/me/docs/planner', { data: { team: [{ name: 'V', email: 'viewer@x.co', share: true }] }, version: 0 }, TR);
+let vs = (await (await call('/api/planner/shared', {}, V)).json()).planners;
+t('trial: can share the planner', vs.length === 1);
+sql.prepare("UPDATE users SET trial_ends = ? WHERE email = 'trial@x.co'").run(Date.now() - 1000);
+t('trial over: invites need Pro again', (await post(`/api/projects/${TP.id}/members`, { email: 'z2@x.co' }, TR)).status === 402);
+t('trial over: shared planner stops', (await call(`/api/planner/shared/${vs[0].owner}`, {}, V)).status === 404);
+t('trial over: existing team keeps project access', (await call(`/api/projects/${TP.id}/docs/script`, {}, V)).status === 200);
+
 // PayFast
 t('checkout unavailable without keys', (await post('/api/billing/checkout', { plan: 'monthly' }, FR)).status === 503);
 Object.assign(env, { PAYFAST_MERCHANT_ID: '10000100', PAYFAST_MERCHANT_KEY: '46f0cd694581a', PAYFAST_PASSPHRASE: 'jt7NOE43FZPn', PAYFAST_MODE: 'sandbox' });
 r = await post('/api/billing/checkout', { plan: 'monthly' }, FR); const co = await r.json();
-t('checkout returns signed PayFast form', r.status === 200 && co.action.includes('sandbox.payfast.co.za') && co.fields.signature && co.fields.recurring_amount === '99.00' && co.fields.amount === '0.00');
+t('checkout returns signed PayFast form', r.status === 200 && co.action.includes('sandbox.payfast.co.za') && co.fields.signature && co.fields.recurring_amount === '99.00' && co.fields.amount === '99.00');
 t('bad plan refused', (await post('/api/billing/checkout', { plan: 'gold' }, FR)).status === 400);
 const itn = (fields) => { const pairs = Object.entries(fields); const str = pairs.map(([k, v]) => `${k}=${pfEncode(v)}`).join('&'); return str + '&signature=' + md5(str + '&passphrase=' + pfEncode(env.PAYFAST_PASSPHRASE)); };
 const realF = globalThis.fetch; globalThis.fetch = async () => new Response('VALID');
 const itnCall = (bodyText) => worker.fetch(new Request('https://x.test/api/payfast-itn', { method: 'POST', body: bodyText, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }), env);
 t('forged ITN refused', (await itnCall('m_payment_id=' + co.fields.m_payment_id + '&payment_status=COMPLETE&signature=bad')).status === 400);
-t('wrong amount refused', (await itnCall(itn({ m_payment_id: co.fields.m_payment_id, payment_status: 'COMPLETE', amount_gross: '1.00', merchant_id: '10000100', token: 'tok1' }))).status === 400);
-r = await itnCall(itn({ m_payment_id: co.fields.m_payment_id, payment_status: 'COMPLETE', amount_gross: '0.00', merchant_id: '10000100', token: 'tok1' }));
+t('wrong amount refused', (await itnCall(itn({ m_payment_id: co.fields.m_payment_id, payment_status: 'COMPLETE', amount_gross: '0.00', merchant_id: '10000100', token: 'tok1' }))).status === 400);
+r = await itnCall(itn({ m_payment_id: co.fields.m_payment_id, payment_status: 'COMPLETE', amount_gross: '99.00', merchant_id: '10000100', token: 'tok1' }));
 t('valid ITN activates Pro', r.status === 200 && (await (await call('/api/me', {}, FR)).json()).plan === 'pro');
 t('Pro user cannot check out again', (await post('/api/billing/checkout', { plan: 'annual' }, FR)).status === 400);
 globalThis.fetch = async () => new Response('', { status: 200 });
-t('cancel subscription', (await post('/api/billing/cancel', {}, FR)).status === 200 && (await (await call('/api/me', {}, FR)).json()).plan === 'free');
+t('cancel subscription', (await post('/api/billing/cancel', {}, FR)).status === 200 && (await (await call('/api/me', {}, FR)).json()).paid === false);
 globalThis.fetch = realF;
 ['PAYFAST_MERCHANT_ID', 'PAYFAST_MERCHANT_KEY', 'PAYFAST_PASSPHRASE', 'PAYFAST_MODE', 'OWNER_EMAIL'].forEach((k) => delete env[k]);
 t('project delete removes members + comments', (await post(`/api/projects/${OP.id}/delete`, {}, O)).status === 200 && !sql.prepare('SELECT 1 FROM members WHERE project_id = ?').get(OP.id) && !sql.prepare('SELECT 1 FROM comments WHERE project_id = ?').get(OP.id));
@@ -201,7 +233,7 @@ t('delete account needs right password', (await post('/api/me/delete', { passwor
 t('delete account', (await post('/api/me/delete', { password: 'password-b' }, B)).status === 200);
 t('deleted user signed out', (await call('/api/me', {}, B)).status === 401);
 t('deleted user cannot log in', (await post('/api/login', { email: 'b@b.co', password: 'password-b' })).status === 401);
-t('deleted user data gone', !sql.prepare('SELECT 1 FROM projects WHERE id = ?').get(PB.id) && !sql.prepare('SELECT 1 FROM docs WHERE project_id = ?').get(PB.id) && !sql.prepare("SELECT 1 FROM user_docs WHERE kind = 'planner'").get());
+t('deleted user data gone', !sql.prepare('SELECT 1 FROM projects WHERE id = ?').get(PB.id) && !sql.prepare('SELECT 1 FROM docs WHERE project_id = ?').get(PB.id) && !sql.prepare('SELECT 1 FROM user_docs WHERE user_id NOT IN (SELECT id FROM users)').get() && !sql.prepare('SELECT 1 FROM planner_access WHERE owner_id NOT IN (SELECT id FROM users)').get());
 t('deleted user images gone', [...store.keys()].filter((k) => k.startsWith(`p${PB.id}/`)).length === 0);
 t('email can be reused after deletion', (await post('/api/register', { email: 'b@b.co', password: 'password-c' })).status === 200);
 

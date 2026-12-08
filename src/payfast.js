@@ -3,9 +3,9 @@
 import { createHash } from 'node:crypto';
 
 // Draaiboek Pro prices (rand). PLACEHOLDERS until Ulrich decides: change here and in site/js/i18n.js (plan_price_*).
-// frequency 3 = monthly, 6 = annually. The monthly plan starts with a free trial (first payment R0.00).
+// frequency 3 = monthly, 6 = annually. No PayFast trial: every new account already gets a 14-day Pro trial in the app.
 export const PLANS = {
-  monthly: { item: 'Draaiboek Pro (monthly)', recurring: '99.00', frequency: '3', trialDays: 14, allowed: ['0.00', '99.00'] },
+  monthly: { item: 'Draaiboek Pro (monthly)', recurring: '99.00', frequency: '3', trialDays: 0, allowed: ['99.00'] },
   annual:  { item: 'Draaiboek Pro (annual)',  recurring: '990.00', frequency: '6', trialDays: 0, allowed: ['990.00'] },
 };
 

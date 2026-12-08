@@ -52,6 +52,14 @@
   stacked when they overlap, Days / Weeks / Months zoom, People / Projects views, project filter, search,
   drag across a row to book, drag a booking to move it or its edge to resize, today line, clash outlines
 
+## Planner on its own + Pro trial
+- Planner jobs (no script needed: edits, corporate shoots...), with client and colour; "Turn into full project"
+- Team list (regular crew, editors, freelancers) with hours per day; always shown in the planner
+- Tasks: Pre-production, Shoot, Editing, Colour, Sound, Travel, Admin, Hold, Unavailable; hours per day per booking;
+  overbooking = more hours than the person has that day (or booked while unavailable); utilisation per person
+- Team members marked "Can see planner" (with email) see a read-only snapshot of the planner (Pro / trial)
+- 14-day Pro trial for every new account, no card: Pro features but still 3 projects; PayFast monthly trial removed
+
 ## Later
 - Link with Stroom / Stream (Cinema Club creators)
 - Changes from Ulrich after testing

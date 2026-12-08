@@ -64,7 +64,8 @@
       if (m[3] === 'delete') list.data = list.data.filter((x) => x !== c); else if (c) c.resolved = body.resolved !== false;
       persist(); return { ok: true };
     }
-    if (/\/members|\/billing\//.test(path)) throw err('live_only', 400);
+    if (path === '/api/planner/shared') return { planners: [] };
+    if (/\/members|\/billing\/|\/planner\/shared\//.test(path)) throw err('live_only', 400);
     if (path === '/api/export') return { projects: db.projects.map((p) => ({ ...p, docs: Object.fromEntries(Object.entries(db.docs).filter(([k]) => k.startsWith(p.id + ':')).map(([k, v]) => [k.split(':')[1], v.data])) })) };
     return { ok: true };
   }
@@ -111,6 +112,8 @@
     saveDoc: (id, kind, data, version, meta, force) => request('POST', `/api/projects/${id}/docs/${kind}`, { data, version, meta, force }),
     exportAll: () => request('GET', '/api/export'),
     planner: () => request('GET', '/api/planner').then((r) => r.projects),
+    sharedPlanners: () => request('GET', '/api/planner/shared').then((r) => r.planners),
+    sharedPlanner: (owner) => request('GET', '/api/planner/shared/' + owner),
     loadUserDoc: (kind) => request('GET', '/api/me/docs/' + kind),
     saveUserDoc: (kind, data, version) => request('POST', '/api/me/docs/' + kind, { data, version }),
     emailSheet: (id, payload) => request('POST', `/api/projects/${id}/email`, payload),

@@ -5,7 +5,8 @@
 import { config as payfastConfig, buildCheckout, processItn, cancelSubscription, PLANS } from './payfast.js';
 
 const SESSION_DAYS = 30;
-const FREE_PROJECT_LIMIT = 3;  // own projects on the free plan
+const FREE_PROJECT_LIMIT = 3;  // own projects on the free plan and during the trial
+const TRIAL_DAYS = 14;         // every new account gets Pro features (not unlimited projects) for 14 days
 const MAX_MEMBERS = 50;        // team members per project
 const COOKIE = 'draaiboek_session';
 const MAX_DOC_BYTES = 2_000_000; // ~2 MB of JSON per document (a feature script is ~150 KB)
@@ -18,7 +19,7 @@ export const PROJECT_KINDS = new Set(['feature', 'short', 'episode', 'music_vide
 const enc = new TextEncoder();
 
 // Bump this whenever a CREATE/ALTER below changes. The database remembers which version it has.
-const SCHEMA = '2026-12-07c';
+const SCHEMA = '2026-12-08b';
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -70,6 +71,9 @@ async function migrate(db) {
       id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, user_id INTEGER NOT NULL, author TEXT NOT NULL,
       scene TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, resolved INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS comments_project ON comments (project_id, created_at)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS planner_access (
+      owner_id INTEGER NOT NULL, email TEXT NOT NULL, PRIMARY KEY (owner_id, email))`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS planner_access_email ON planner_access (email)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS orders (
       id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, plan TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS user_docs (
@@ -82,7 +86,7 @@ async function migrate(db) {
       PRIMARY KEY (project_id, kind))`),
   ]);
   // Columns added after the first release (existing databases get them here)
-  await addColumns(db, [['users', 'plan_period', 'TEXT'], ['users', 'pf_token', 'TEXT']]);
+  await addColumns(db, [['users', 'plan_period', 'TEXT'], ['users', 'pf_token', 'TEXT'], ['users', 'trial_ends', 'INTEGER']]);
 }
 
 async function addColumns(db, cols) {
@@ -116,7 +120,7 @@ async function getUser(request, db) {
   const token = cookieValue(request, COOKIE);
   if (!token) return null;
   return (await db.prepare(
-    `SELECT u.id, u.email, u.name, u.plan, u.lang, u.plan_period, u.pf_token FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.email, u.name, u.plan, u.lang, u.plan_period, u.pf_token, u.trial_ends FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`).bind(await sha256(token), Date.now()).first()) || null;
 }
 
@@ -153,6 +157,9 @@ async function accessProject(db, u, id) {
 const canEdit = (a) => !!a && (a.role === 'owner' || a.role === 'editor');
 // Pro = paid plan, or the owner of this Draaiboek installation (OWNER_EMAIL secret)
 const isPro = (u, env) => u.plan === 'pro' || (!!env.OWNER_EMAIL && u.email === String(env.OWNER_EMAIL).trim().toLowerCase());
+// Trial: Pro features (sharing, team planner) for 14 days after sign-up, but still capped at 3 projects
+const inTrial = (u) => !!u.trial_ends && u.trial_ends > Date.now();
+const proFeatures = (u, env) => isPro(u, env) || inTrial(u);
 async function allProjects(db, u) {
   const own = (await db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC LIMIT 500').bind(u.id).all()).results.map((p) => ({ p, role: 'owner' }));
   const shared = (await db.prepare(`SELECT p.*, m.role AS m_role, o.name AS owner_name, o.email AS owner_email FROM members m
@@ -258,6 +265,16 @@ async function sendMail(env, { from, to, name, replyTo, subject, html, text }) {
   return r.ok;
 }
 
+// Who may see my crew planner: team members marked "can see planner" with an email address (Pro only).
+// They only ever get the snapshot the owner's browser publishes, never the projects behind it.
+async function syncPlannerAccess(db, u, env, data) {
+  const emails = proFeatures(u, env) && data && Array.isArray(data.team)
+    ? [...new Set(data.team.filter((m) => m && m.share && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(m.email || '').trim())).map((m) => String(m.email).trim().toLowerCase()))].filter((e) => e !== u.email).slice(0, 200)
+    : [];
+  await db.prepare('DELETE FROM planner_access WHERE owner_id = ?').bind(u.id).run();
+  for (const e of emails) await db.prepare('INSERT OR IGNORE INTO planner_access (owner_id, email) VALUES (?, ?)').bind(u.id, e).run();
+}
+
 async function api(request, env, url) {
   if (!env.DB) return fail('unavailable', 503);
   try { await init(env.DB); } catch { return json({ error: 'starting' }, 503, { 'Retry-After': '3' }); }
@@ -290,7 +307,8 @@ async function api(request, env, url) {
   if (path === '/api/me' && !post) {
     const u = await getUser(request, db);
     if (!u) return fail('signed_out', 401);
-    return json({ email: u.email, name: u.name, plan: isPro(u, env) ? 'pro' : 'free', paid: u.plan === 'pro', plan_period: u.plan_period || null, lang: u.lang,
+    return json({ email: u.email, name: u.name, plan: isPro(u, env) ? 'pro' : inTrial(u) ? 'trial' : 'free', paid: u.plan === 'pro', plan_period: u.plan_period || null, lang: u.lang,
+      trial_ends: u.trial_ends || null, trial_days_left: inTrial(u) ? Math.ceil((u.trial_ends - Date.now()) / 86400000) : 0,
       limits: { projects: isPro(u, env) ? null : FREE_PROJECT_LIMIT }, payments: !!payfastConfig(env),
       prices: Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, { amount: v.recurring, trial_days: v.trialDays }])) });
   }
@@ -307,8 +325,8 @@ async function api(request, env, url) {
     const { salt, hash } = await hashPassword(password);
     const lang = body.lang === 'af' ? 'af' : 'en';
     try {
-      const r = await db.prepare('INSERT INTO users (email, name, salt, hash, lang, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind(email, name || email.split('@')[0], salt, hash, lang, Date.now()).run();
+      const r = await db.prepare('INSERT INTO users (email, name, salt, hash, lang, created_at, trial_ends) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .bind(email, name || email.split('@')[0], salt, hash, lang, Date.now(), Date.now() + TRIAL_DAYS * 86400000).run();
       return json({ ok: true }, 200, { 'Set-Cookie': await startSession(db, r.meta.last_row_id) });
     } catch {
       return fail('email_taken', 409);
@@ -355,6 +373,7 @@ async function api(request, env, url) {
       db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(u.id),
       db.prepare('DELETE FROM user_docs WHERE user_id = ?').bind(u.id),
       db.prepare('DELETE FROM members WHERE email = ?').bind(u.email),
+      db.prepare('DELETE FROM planner_access WHERE owner_id = ? OR email = ?').bind(u.id, u.email),
       db.prepare('DELETE FROM comments WHERE user_id = ?').bind(u.id),
       db.prepare('DELETE FROM users WHERE id = ?').bind(u.id),
     ]);
@@ -466,7 +485,7 @@ async function api(request, env, url) {
       return json({ ok: true });
     }
     if (a.role !== 'owner') return fail('owner_only', 403);
-    if (!isPro(u, env)) return fail('pro_required', 402);
+    if (!proFeatures(u, env)) return fail('pro_required', 402);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email === u.email) return fail('bad_email', 400);
     const role = body.role === 'viewer' ? 'viewer' : 'editor';
     const have = await db.prepare('SELECT COUNT(*) AS n FROM members WHERE project_id = ?').bind(p.id).first();
@@ -534,6 +553,22 @@ async function api(request, env, url) {
     return json({ ok: true });
   }
 
+  // ---- Planners other people shared with me (read-only snapshot only) ----
+  if (path === '/api/planner/shared' && !post) {
+    const rows = (await db.prepare('SELECT a.owner_id, us.name, us.email FROM planner_access a JOIN users us ON us.id = a.owner_id WHERE a.email = ? AND a.owner_id != ?').bind(u.email, u.id).all()).results;
+    return json({ planners: rows.map((r) => ({ owner: r.owner_id, name: r.name || r.email })) });
+  }
+  m = path.match(/^\/api\/planner\/shared\/(\d+)$/);
+  if (m && !post) {
+    const ok = await db.prepare('SELECT 1 FROM planner_access WHERE owner_id = ? AND email = ?').bind(Number(m[1]), u.email).first();
+    if (!ok) return fail('not_found', 404);
+    const owner = await db.prepare('SELECT name, email, plan, trial_ends FROM users WHERE id = ?').bind(Number(m[1])).first();
+    if (!owner || !proFeatures(owner, env)) return fail('not_found', 404); // sharing stops when the owner's Pro or trial ends
+    const row = await db.prepare("SELECT data, updated_at FROM user_docs WHERE user_id = ? AND kind = 'planner'").bind(Number(m[1])).first();
+    const data = row ? JSON.parse(row.data) : {};
+    return json({ owner: owner ? owner.name || owner.email : '', snapshot: data.snapshot || null, updated_at: row ? row.updated_at : 0 });
+  }
+
   // ---- Per-user documents (e.g. the crew planner, which spans all projects) ----
   let um = path.match(/^\/api\/me\/docs\/([a-z]+)$/);
   if (um) {
@@ -548,12 +583,13 @@ async function api(request, env, url) {
     if (!row) {
       try { await db.prepare('INSERT INTO user_docs (user_id, kind, data, version, updated_at) VALUES (?, ?, ?, 1, ?)').bind(u.id, kind, data, now).run(); }
       catch { return fail('conflict', 409); }
-      return json({ ok: true, version: 1, updated_at: now });
+    } else {
+      const r = await db.prepare('UPDATE user_docs SET data = ?, version = ?, updated_at = ? WHERE user_id = ? AND kind = ? AND version = ?')
+        .bind(data, row.version + 1, now, u.id, kind, row.version).run();
+      if (r.meta && r.meta.changes === 0) return fail('conflict', 409);
     }
-    const r = await db.prepare('UPDATE user_docs SET data = ?, version = ?, updated_at = ? WHERE user_id = ? AND kind = ? AND version = ?')
-      .bind(data, row.version + 1, now, u.id, kind, row.version).run();
-    if (r.meta && r.meta.changes === 0) return fail('conflict', 409);
-    return json({ ok: true, version: row.version + 1, updated_at: now });
+    if (kind === 'planner') await syncPlannerAccess(db, u, env, body.data);
+    return json({ ok: true, version: row ? row.version + 1 : 1, updated_at: now });
   }
 
   // ---- Crew planner: what it needs from every project in one trip ----
