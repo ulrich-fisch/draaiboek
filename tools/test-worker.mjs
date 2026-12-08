@@ -146,6 +146,10 @@ env.OWNER_EMAIL = 'owner@fischbowl.co.za';
 meO = await (await call('/api/me', {}, O)).json();
 t('OWNER_EMAIL is always Pro', meO.plan === 'pro' && meO.limits.projects === null);
 t('owner can now make more projects', (await post('/api/projects', { title: 'Free 4' }, O)).status === 200);
+// Personal preferences (keyboard shortcuts) per account
+r = await post('/api/me/docs/prefs', { data: { hotkeys: { undo: ['Alt+U'] } }, version: 0 }, B);
+t('save prefs', r.status === 200);
+t('prefs come back for the same user only', (await (await call('/api/me/docs/prefs', {}, B)).json()).data.hotkeys.undo[0] === 'Alt+U' && (await (await call('/api/me/docs/prefs', {}, O)).json()).data === null);
 // Admin page (owner only)
 t('/api/me says admin for the owner only', meO.admin === true && meO.stage === 'live' && (await (await call('/api/me', {}, B)).json()).admin === false);
 t('non-admin gets 404 on admin API', (await call('/api/admin/overview', {}, B)).status === 404 && (await call('/api/admin/users', {}, B)).status === 404);

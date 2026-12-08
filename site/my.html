@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <script>try{var t=localStorage.getItem('draaiboek_theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.dataset.theme=t;}catch(e){}</script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Draaiboek: my schedule</title>
   <meta name="robots" content="noindex">
@@ -12,10 +13,11 @@
 </head>
 <body class="ms-page">
   <main class="ms-wrap">
-    <div class="ms-top"><a class="brand" href="./"><img src="favicon.svg" alt="" width="26" height="26"><span>Draaiboek</span></a><div class="lang" id="lang"></div></div>
+    <div class="ms-top"><a class="brand" href="./"><img src="favicon.svg" alt="" width="26" height="26"><span>Draaiboek</span></a><span data-theme-slot></span><div class="lang" id="lang"></div></div>
     <div id="box"><p class="muted">…</p></div>
   </main>
   <script src="js/i18n.js"></script>
+  <script src="js/theme.js"></script>
   <script src="js/mysched.js"></script>
   <script>
     // Public "my schedule" page: the private link (?t=...) is the key, same as the calendar link

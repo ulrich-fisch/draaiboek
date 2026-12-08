@@ -59,8 +59,13 @@
       mod_bookings: 'Crew planner', nav_bookings: 'Crew planner',
       soon_bookings: 'One calendar for all your projects, like Float: see who is booked where and when, spot clashes and open days, and book cast, crew and gear across productions. Perfect for a production house juggling several jobs at once.',
       // Script editor
-      rail_hide: 'Collapse', rail_show: 'Expand menu',
+      rail_hide: 'Collapse', rail_show: 'Expand menu', theme_light: 'Light mode', theme_dark: 'Dark mode',
       wt_replace_short: 'Replace', wt_goto_short: 'Go to scene', wt_zoom: 'Zoom', wt_fit_short: 'Fit',
+      wt_tools_panel: 'Tools panel (right)', wt_scenes_panel: 'Scenes list (left)', wt_rail: 'Module menu', wt_next_change_l: 'Next change', wt_prev_change_l: 'Previous change', wt_help: 'Help',
+      wt_side_hide: 'Collapse the list', wt_side_show: 'Show scenes, characters and comments', wt_sc_break: 'Line break inside a line', wt_sc_esc: 'Leave focus mode / close find',
+      hk_intro: 'Click a shortcut to change it, then press the new keys. Esc cancels.', hk_press: 'Press keys…', hk_press_hint: 'Press the new shortcut now (Esc to cancel).', hk_change: 'Click to change',
+      hk_none: 'none', hk_set: '{a} is now {k}.', hk_moved: '(Removed from {a}.)', hk_reserved: 'Your browser keeps {k} for itself. Try another one.', hk_need_mod: 'Use Ctrl or Alt together with a key (or an F-key), so normal typing isn’t affected.',
+      hk_bad: 'That key can’t be used as a shortcut.', hk_reset: 'Back to standard', hk_reset_all: 'Reset all to standard', hk_fixed: 'Always the same', hk_saved_note: 'Your shortcuts are saved to your account, so they follow you to any device.',
       wt_tools: 'Tools', wt_type: 'Line type', wt_type_hint: 'Enter starts the next logical line; Tab switches the type.', wt_edit: 'Edit', wt_undo: 'Undo', wt_redo: 'Redo',
       wt_find_sec: 'Find', wt_find: 'Find', wt_replace: 'Find & replace', wt_goto: 'Go to scene', wt_go: 'Go', wt_goto_label: 'Scene number (1–{n})',
       wt_find_ph: 'Find…', wt_replace_ph: 'Replace with…', wt_case: 'Match case', wt_replace_one: 'Replace', wt_replace_all: 'Replace all', wt_count: '{c} of {n}', wt_no_match: 'No matches', wt_replaced: '{n} replaced.', wt_replaced1: '1 replaced.',
@@ -292,8 +297,13 @@
       soon_footer: 'Hierdie departement is nog in voorproduksie.',
       mod_bookings: 'Spanbeplanner', nav_bookings: 'Spanbeplanner',
       soon_bookings: 'Een kalender vir al jou projekte, soos Float: sien wie waar en wanneer bespreek is, vang botsings en oop dae raak, en bespreek spelers, span en toerusting oor produksies heen. Ideaal vir ’n produksiehuis met verskeie projekte tegelyk.',
-      rail_hide: 'Vou in', rail_show: 'Vou kieslys oop',
+      rail_hide: 'Vou in', rail_show: 'Vou kieslys oop', theme_light: 'Ligte modus', theme_dark: 'Donker modus',
       wt_replace_short: 'Vervang', wt_goto_short: 'Gaan na toneel', wt_zoom: 'Zoem', wt_fit_short: 'Pas',
+      wt_tools_panel: 'Gereedskappaneel (regs)', wt_scenes_panel: 'Toneellys (links)', wt_rail: 'Moduleskieslys', wt_next_change_l: 'Volgende verandering', wt_prev_change_l: 'Vorige verandering', wt_help: 'Hulp',
+      wt_side_hide: 'Vou die lys in', wt_side_show: 'Wys tonele, karakters en kommentaar', wt_sc_break: 'Reëlbreuk binne ’n reël', wt_sc_esc: 'Verlaat fokusmodus / maak soek toe',
+      hk_intro: 'Klik op ’n kortpad om dit te verander, en druk dan die nuwe sleutels. Esc kanselleer.', hk_press: 'Druk sleutels…', hk_press_hint: 'Druk nou die nuwe kortpad (Esc om te kanselleer).', hk_change: 'Klik om te verander',
+      hk_none: 'geen', hk_set: '{a} is nou {k}.', hk_moved: '(Van {a} verwyder.)', hk_reserved: 'Jou blaaier hou {k} vir homself. Probeer ’n ander een.', hk_need_mod: 'Gebruik Ctrl of Alt saam met ’n sleutel (of ’n F-sleutel), sodat gewone tik nie geraak word nie.',
+      hk_bad: 'Daardie sleutel kan nie as kortpad gebruik word nie.', hk_reset: 'Terug na standaard', hk_reset_all: 'Stel alles terug na standaard', hk_fixed: 'Altyd dieselfde', hk_saved_note: 'Jou kortpaaie word in jou rekening gestoor, sodat hulle jou na enige toestel volg.',
       wt_tools: 'Gereedskap', wt_type: 'Reëlsoort', wt_type_hint: 'Enter begin die volgende logiese reël; Tab verander die soort.', wt_edit: 'Wysig', wt_undo: 'Ontdoen', wt_redo: 'Herdoen',
       wt_find_sec: 'Soek', wt_find: 'Soek', wt_replace: 'Soek & vervang', wt_goto: 'Gaan na toneel', wt_go: 'Gaan', wt_goto_label: 'Toneelnommer (1–{n})',
       wt_find_ph: 'Soek…', wt_replace_ph: 'Vervang met…', wt_case: 'Hoofletters tel', wt_replace_one: 'Vervang', wt_replace_all: 'Vervang alles', wt_count: '{c} van {n}', wt_no_match: 'Niks gevind nie', wt_replaced: '{n} vervang.', wt_replaced1: '1 vervang.',
@@ -486,6 +496,7 @@
     lang = l === 'af' ? 'af' : 'en';
     try { localStorage.setItem('draaiboek_lang', lang); } catch (e) { /* storage off */ }
     document.documentElement.lang = lang;
+    if (window.Theme) Theme.relabel();
     apply(document);
   }
   // Fill every element marked data-i18n / data-i18n-ph / data-i18n-title

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <script>try{var t=localStorage.getItem('draaiboek_theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.dataset.theme=t;}catch(e){}</script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Draaiboek: booking</title>
   <meta name="robots" content="noindex">
@@ -24,11 +25,12 @@
 <body>
   <main class="cf">
     <div class="cf-card">
-      <div class="cf-top"><a class="brand" href="./"><img src="favicon.svg" alt="" width="28" height="28"><span>Draaiboek</span></a><div class="lang" id="lang"></div></div>
+      <div class="cf-top"><a class="brand" href="./"><img src="favicon.svg" alt="" width="28" height="28"><span>Draaiboek</span></a><span data-theme-slot></span><div class="lang" id="lang"></div></div>
       <div id="body"><p class="muted">…</p></div>
     </div>
   </main>
   <script src="js/i18n.js"></script>
+  <script src="js/theme.js"></script>
   <script>
     (function () {
       const L = {
