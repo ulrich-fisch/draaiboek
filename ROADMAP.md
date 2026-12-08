@@ -72,6 +72,12 @@
 - [x] Separate test site (draaiboek-dev) with its own database
 - [x] No more silent drop into Demo mode when the server is busy
 
+## Crew planner: gear, holidays, deadlines (DONE)
+- [x] Gear & rooms as bookable items (qty, clash warnings, rental per day, report, budget)
+- [x] Gear auto-booked from breakdown Equipment / Vehicles on shoot days
+- [x] South African public holidays shaded (and not billed); working days per team member
+- [x] Delivery / client review deadlines as flags on the timeline
+
 ## Later
 - Link with Stroom / Stream (Cinema Club creators)
 - Changes from Ulrich after testing
