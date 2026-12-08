@@ -113,6 +113,8 @@
     exportAll: () => request('GET', '/api/export'),
     planner: () => request('GET', '/api/planner').then((r) => r.projects),
     sharedPlanners: () => request('GET', '/api/planner/shared').then((r) => r.planners),
+    planRequests: () => (mode === 'local' ? Promise.resolve([]) : request('GET', '/api/planner/requests').then((r) => r.requests)),
+    createRequest: (payload) => request('POST', '/api/planner/requests', payload),
     sharedPlanner: (owner) => request('GET', '/api/planner/shared/' + owner),
     loadUserDoc: (kind) => request('GET', '/api/me/docs/' + kind),
     saveUserDoc: (kind, data, version) => request('POST', '/api/me/docs/' + kind, { data, version }),

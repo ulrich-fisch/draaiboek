@@ -414,7 +414,7 @@
   }
 
   window.addEventListener('hashchange', () => route());
-  window.App = { dialog, readOnly: false, plansDialog: (r) => plansDialog(r) };
+  window.App = { dialog, readOnly: false, plansDialog: (r) => plansDialog(r), get user() { return user; } };
 
   (async () => {
     view.innerHTML = `<div class="boot"><img src="favicon.svg" width="48" height="48" alt=""><p>${t('loading')}</p></div>`;

@@ -19,7 +19,7 @@ export const PROJECT_KINDS = new Set(['feature', 'short', 'episode', 'music_vide
 const enc = new TextEncoder();
 
 // Bump this whenever a CREATE/ALTER below changes. The database remembers which version it has.
-const SCHEMA = '2026-12-08b';
+const SCHEMA = '2026-12-08c';
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -74,6 +74,12 @@ async function migrate(db) {
     db.prepare(`CREATE TABLE IF NOT EXISTS planner_access (
       owner_id INTEGER NOT NULL, email TEXT NOT NULL, PRIMARY KEY (owner_id, email))`),
     db.prepare(`CREATE INDEX IF NOT EXISTS planner_access_email ON planner_access (email)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS requests (
+      token TEXT PRIMARY KEY, owner_id INTEGER NOT NULL, ref TEXT NOT NULL, email TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
+      info TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, responded_at INTEGER)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS requests_owner ON requests (owner_id, created_at)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS cal_feeds (token TEXT PRIMARY KEY, owner_id INTEGER NOT NULL, person_key TEXT NOT NULL)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS cal_feeds_owner ON cal_feeds (owner_id)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS orders (
       id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, plan TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS user_docs (
@@ -273,6 +279,51 @@ async function syncPlannerAccess(db, u, env, data) {
     : [];
   await db.prepare('DELETE FROM planner_access WHERE owner_id = ?').bind(u.id).run();
   for (const e of emails) await db.prepare('INSERT OR IGNORE INTO planner_access (owner_id, email) VALUES (?, ?)').bind(u.id, e).run();
+  // Private calendar links (one per team member who has one)
+  const feeds = proFeatures(u, env) && data && Array.isArray(data.team)
+    ? data.team.filter((m) => m && /^[a-f0-9]{32}$/.test(String(m.calToken || '')) && (m.name || m.email)).slice(0, 200) : [];
+  await db.prepare('DELETE FROM cal_feeds WHERE owner_id = ?').bind(u.id).run();
+  for (const m of feeds) await db.prepare('INSERT OR IGNORE INTO cal_feeds (token, owner_id, person_key) VALUES (?, ?, ?)').bind(m.calToken, u.id, personKey(m.name, m.email)).run();
+}
+// Same rule the planner uses to recognise one person across projects: email if known, otherwise the name
+const personKey = (name, email) => (email && String(email).trim() ? String(email).trim().toLowerCase() : String(name || '').trim().toUpperCase());
+
+// Latest answer per booking (ref) for one planner owner: { ref: { status, name, at, note } }
+async function requestStatuses(db, ownerId) {
+  const rows = (await db.prepare('SELECT ref, status, name, note, created_at, responded_at FROM requests WHERE owner_id = ? ORDER BY created_at').bind(ownerId).all()).results;
+  const out = {};
+  rows.forEach((r) => { out[r.ref] = { status: r.status, name: r.name, note: r.note, at: r.responded_at || r.created_at }; });
+  return out;
+}
+// Put the crew's answers on top of the published snapshot (so the team view and calendars are always current)
+function overlayStatuses(snapshot, statuses) {
+  if (!snapshot || !Array.isArray(snapshot.rows)) return snapshot;
+  snapshot.rows.forEach((r) => (r.bars || []).forEach((b) => {
+    const st = b.ref && statuses[b.ref];
+    if (st) { b.reply = st.status; if (st.status === 'confirmed') b.status = 'confirmed'; if (st.status === 'declined') b.status = 'declined'; }
+  }));
+  return snapshot;
+}
+const icsEsc = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const icsDate = (iso) => String(iso).replace(/-/g, '');
+function icsNextDay(iso) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10).replace(/-/g, ''); }
+// Calendar (.ics) for one person: all-day events for each booking
+function buildIcs(ownerName, row) {
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Fischbowl Productions//Draaiboek//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
+    `X-WR-CALNAME:${icsEsc('Draaiboek · ' + (ownerName || ''))}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  (row ? row.bars || [] : []).forEach((b, i) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(b.start)) || !/^\d{4}-\d{2}-\d{2}$/.test(String(b.end))) return;
+    if (b.status === 'declined') return;
+    const pencil = b.status === 'pencil' || b.status === 'pencil2';
+    const title = `${pencil ? '(Pencil) ' : ''}${b.label || ''}${b.sub ? ' · ' + b.sub : ''}`;
+    const desc = [b.sub, b.hours ? b.hours + 'h per day' : '', pencil ? 'Pencilled, not confirmed yet' : 'Confirmed', ownerName ? 'Booked by ' + ownerName : ''].filter(Boolean).join('\n');
+    lines.push('BEGIN:VEVENT', `UID:${icsEsc((b.ref || 'b' + i) + '-' + b.start)}@draaiboek`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${icsDate(b.start)}`, `DTEND;VALUE=DATE:${icsNextDay(b.end)}`,
+      `SUMMARY:${icsEsc(title)}`, `DESCRIPTION:${icsEsc(desc)}`, `STATUS:${pencil ? 'TENTATIVE' : 'CONFIRMED'}`, 'TRANSP:OPAQUE', 'END:VEVENT');
+  });
+  lines.push('END:VCALENDAR');
+  // ICS lines are folded at 75 characters
+  return lines.map((l) => { let out = '', x = l; while (x.length > 74) { out += x.slice(0, 74) + '\r\n '; x = x.slice(74); } return out + x; }).join('\r\n') + '\r\n';
 }
 
 async function api(request, env, url) {
@@ -351,6 +402,37 @@ async function api(request, env, url) {
     return json({ ok: true }, 200, { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` });
   }
 
+  // ---- Crew answering a booking request (public: the secret link is the key) ----
+  let cm = path.match(/^\/api\/confirm\/([a-f0-9]{32})$/);
+  if (cm) {
+    const r = await db.prepare('SELECT q.*, us.name AS owner_name, us.email AS owner_email FROM requests q JOIN users us ON us.id = q.owner_id WHERE q.token = ?').bind(cm[1]).first();
+    if (!r) return fail('not_found', 404);
+    if (!post) return json({ status: r.status, name: r.name, note: r.note, owner: r.owner_name || r.owner_email, info: JSON.parse(r.info) });
+    const answer = body.answer === 'yes' ? 'confirmed' : body.answer === 'no' ? 'declined' : null;
+    if (!answer) return fail('bad_request', 400);
+    if (await tooMany(db, 'confirm:' + cm[1], 20)) return fail('too_many', 429);
+    await noteAttempt(db, 'confirm:' + cm[1]);
+    await db.prepare('UPDATE requests SET status = ?, note = ?, responded_at = ? WHERE token = ?').bind(answer, cleanText(body.note, 300), Date.now(), cm[1]).run();
+    // Let the producer know (only if email sending is switched on)
+    if (env.MAIL_FROM && (env.EMAIL || env.RESEND_API_KEY) && r.owner_email) {
+      const info = JSON.parse(r.info);
+      const msg = `${r.name || 'Someone'} ${answer === 'confirmed' ? 'CONFIRMED' : 'DECLINED'}: ${info.label || ''} (${info.start}${info.end && info.end !== info.start ? ' – ' + info.end : ''})${body.note ? '\n\n“' + cleanText(body.note, 300) + '”' : ''}`;
+      try { await sendMail(env, { from: env.MAIL_FROM, to: r.owner_email, name: r.owner_name || '', replyTo: r.email || undefined, subject: `${answer === 'confirmed' ? '✓' : '✕'} ${r.name || ''} · ${info.label || 'Draaiboek'}`, html: `<div style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap">${escHtml(msg)}</div>`, text: msg }); } catch (e) { /* best effort */ }
+    }
+    return json({ ok: true, status: answer });
+  }
+
+  // ---- Private calendar feed for one team member (public: the secret link is the key) ----
+  const calm = path.match(/^\/api\/cal\/([a-f0-9]{32})\.ics$/);
+  if (calm && !post) {
+    const f = await db.prepare('SELECT c.person_key, c.owner_id, us.name, us.email, us.plan, us.trial_ends FROM cal_feeds c JOIN users us ON us.id = c.owner_id WHERE c.token = ?').bind(calm[1]).first();
+    if (!f || !proFeatures(f, env)) return new Response('Not found', { status: 404 });
+    const row = await db.prepare("SELECT data FROM user_docs WHERE user_id = ? AND kind = 'planner'").bind(f.owner_id).first();
+    const snap = overlayStatuses(row ? JSON.parse(row.data).snapshot : null, await requestStatuses(db, f.owner_id));
+    const person = snap && Array.isArray(snap.rows) ? snap.rows.find((r) => r.key === f.person_key) : null;
+    return new Response(buildIcs(f.name || f.email, person), { headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Disposition': 'inline; filename="draaiboek.ics"' } });
+  }
+
   // Everything below needs a signed-in user
   const u = await getUser(request, db);
   if (!u) return fail('signed_out', 401);
@@ -374,6 +456,8 @@ async function api(request, env, url) {
       db.prepare('DELETE FROM user_docs WHERE user_id = ?').bind(u.id),
       db.prepare('DELETE FROM members WHERE email = ?').bind(u.email),
       db.prepare('DELETE FROM planner_access WHERE owner_id = ? OR email = ?').bind(u.id, u.email),
+      db.prepare('DELETE FROM requests WHERE owner_id = ?').bind(u.id),
+      db.prepare('DELETE FROM cal_feeds WHERE owner_id = ?').bind(u.id),
       db.prepare('DELETE FROM comments WHERE user_id = ?').bind(u.id),
       db.prepare('DELETE FROM users WHERE id = ?').bind(u.id),
     ]);
@@ -553,6 +637,45 @@ async function api(request, env, url) {
     return json({ ok: true });
   }
 
+  // ---- Ask a crew member to confirm a booking (Pro / trial) ----
+  if (path === '/api/planner/requests') {
+    if (!post) {
+      const rows = (await db.prepare('SELECT token, ref, email, name, status, note, created_at, responded_at FROM requests WHERE owner_id = ? ORDER BY created_at DESC LIMIT 1000').bind(u.id).all()).results;
+      return json({ requests: rows });
+    }
+    if (!proFeatures(u, env)) return fail('pro_required', 402);
+    const ref = cleanText(body.ref, 200), name = cleanText(body.name, 80), email = cleanText(body.email, 200).toLowerCase();
+    if (!ref) return fail('bad_request', 400);
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail('bad_email', 400);
+    const i = body.info || {};
+    const info = { label: cleanText(i.label, 120), sub: cleanText(i.sub, 160), start: cleanText(i.start, 10), end: cleanText(i.end, 10), hours: Number(i.hours) || null, note: cleanText(i.note, 200), status: cleanText(i.status, 12) };
+    const n = await db.prepare('SELECT COUNT(*) AS n FROM requests WHERE owner_id = ? AND created_at >= ?').bind(u.id, Date.now() - 86400000).first();
+    if (n.n >= 300) return fail('too_many', 429);
+    // Re-use an open request for the same booking and person, but with the latest details
+    let r = await db.prepare("SELECT token FROM requests WHERE owner_id = ? AND ref = ? AND email = ? AND name = ? AND status = 'pending'").bind(u.id, ref, email, name).first();
+    let token;
+    if (r) { token = r.token; await db.prepare('UPDATE requests SET info = ? WHERE token = ?').bind(JSON.stringify(info), token).run(); }
+    else {
+      token = hex(crypto.getRandomValues(new Uint8Array(16)));
+      await db.prepare('INSERT INTO requests (token, owner_id, ref, email, name, info, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(token, u.id, ref, email, name, JSON.stringify(info), Date.now()).run();
+    }
+    const link = `${url.origin}/confirm.html?t=${token}`;
+    let emailed = false;
+    if (body.send && email && env.MAIL_FROM && (env.EMAIL || env.RESEND_API_KEY)) {
+      const who = u.name || u.email;
+      const when = `${info.start}${info.end && info.end !== info.start ? ' – ' + info.end : ''}`;
+      const text = `${who} would like to book you / wil jou bespreek:\n\n${info.label}${info.sub ? ' · ' + info.sub : ''}\n${when}${info.hours ? ' · ' + info.hours + 'h' : ''}${info.note ? '\n' + info.note : ''}\n\nAccept or decline / Aanvaar of weier:\n${link}`;
+      const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111;max-width:560px"><p>${escHtml(who)} would like to book you · <i>wil jou bespreek</i>:</p>
+        <p style="font-size:18px;font-weight:bold;margin:12px 0 2px">${escHtml(info.label)}</p><p style="margin:0;color:#555">${escHtml(info.sub || '')}</p>
+        <p style="font-size:15px">${escHtml(when)}${info.hours ? ' · ' + escHtml(info.hours) + 'h' : ''}</p>${info.note ? `<p>${escHtml(info.note)}</p>` : ''}
+        <p><a href="${escHtml(link)}&a=yes" style="background:#16a34a;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold">✓ Accept · Aanvaar</a>
+        &nbsp; <a href="${escHtml(link)}&a=no" style="background:#dc2626;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold">✕ Decline · Weier</a></p>
+        <p style="color:#888;font-size:12px">Draaiboek · ${escHtml(who)} &lt;${escHtml(u.email)}&gt;</p></div>`;
+      try { emailed = await sendMail(env, { from: env.MAIL_FROM, to: email, name, replyTo: u.email, subject: `${who}: ${info.label} · ${when}`, html, text }); } catch (e) { emailed = false; }
+    }
+    return json({ token, url: link, emailed, mail: !!(env.MAIL_FROM && (env.EMAIL || env.RESEND_API_KEY)) });
+  }
+
   // ---- Planners other people shared with me (read-only snapshot only) ----
   if (path === '/api/planner/shared' && !post) {
     const rows = (await db.prepare('SELECT a.owner_id, us.name, us.email FROM planner_access a JOIN users us ON us.id = a.owner_id WHERE a.email = ? AND a.owner_id != ?').bind(u.email, u.id).all()).results;
@@ -566,7 +689,7 @@ async function api(request, env, url) {
     if (!owner || !proFeatures(owner, env)) return fail('not_found', 404); // sharing stops when the owner's Pro or trial ends
     const row = await db.prepare("SELECT data, updated_at FROM user_docs WHERE user_id = ? AND kind = 'planner'").bind(Number(m[1])).first();
     const data = row ? JSON.parse(row.data) : {};
-    return json({ owner: owner ? owner.name || owner.email : '', snapshot: data.snapshot || null, updated_at: row ? row.updated_at : 0 });
+    return json({ owner: owner ? owner.name || owner.email : '', snapshot: overlayStatuses(data.snapshot || null, await requestStatuses(db, Number(m[1]))), updated_at: row ? row.updated_at : 0 });
   }
 
   // ---- Per-user documents (e.g. the crew planner, which spans all projects) ----
