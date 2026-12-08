@@ -8,6 +8,7 @@ Working title "Draaiboek" (Afrikaans for screenplay); the name may still change.
 - D1 database `draaiboek-db` (binding `DB`). Tables: users, sessions, attempts, projects, docs, user_docs, members, comments, orders, planner_access, requests, cal_feeds, settings.
 - R2 bucket `draaiboek-files` (binding `FILES`) for storyboard images, keys `p<projectId>/<random>.jpg`, served only to the project owner.
 - Scene elements in the script carry a permanent `id`; breakdown and shots point at scenes by that id.
+- Script editor writing tools: right-hand panel `.se-tools` (line types, undo/redo, find & replace with CSS Highlight API, go to scene, zoom, focus mode, typewriter mode, revision changes nav, session words/goal). Shortcuts: Alt+1…7 (Ctrl+1…7 too) types, Ctrl+F/H/G, F3, Ctrl+/, Alt+= / Alt+- / Alt+0 zoom, Ctrl+Shift+F focus, Alt+Y typewriter, Alt+M marks, Alt+↑/↓ changes, Alt+R new revision, Alt+\ panel. View prefs in localStorage `draaiboek_se_*`.
 - Shot list and storyboard share the `shots` document. Cast & crew is the `contacts` document (people[]).
 - Per-user documents live in table `user_docs` (`/api/me/docs/<kind>`, kinds: planner). `/api/planner` returns every project's script/breakdown/schedule/contacts.
 - Access: `accessProject()` gives owner | editor | viewer (table `members`, keyed by invited email). Viewers read + comment only. Comments in table `comments`.
