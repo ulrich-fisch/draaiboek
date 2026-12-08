@@ -16,6 +16,9 @@ Working title "Draaiboek" (Afrikaans for screenplay); the name may still change.
 - Pencil/confirm: `/api/planner/requests` creates a token (table `requests`); crew answer on public `site/confirm.html` via `/api/confirm/:token`. Answers overlay the snapshot by bar `ref` and are applied to manual bookings by the client.
 - Calendar sync: team member calToken -> table `cal_feeds`; public `/api/cal/<token>.ics` builds all-day events from the snapshot (pencils TENTATIVE, declined left out). Needs proFeatures.
 - Crew costs: rates per team member (or contacts rate); manual bookings bill weekdays only; monthly report in the planner; "Turn into full project" writes Crew lines into the budget (`Budget.template()`).
+- Admin: `isAdmin()` = OWNER_EMAIL or ADMIN_EMAILS (comma list). `/api/admin/overview|users|users/:id` (grant_pro -> plan_period 'gift', remove_pro, extend_trial, end_trial; paying PayFast users can't be downgraded here). Screen `#/admin` (`site/js/admin.js`); non-admins get 404.
+- Test site: `wrangler.jsonc` env `dev` = Worker `draaiboek-dev` with its own DB `draaiboek-dev-db` + bucket `draaiboek-dev-files`, var STAGE=dev (striped banner, noindex). Cloudflare builds branch `dev` with `npx wrangler deploy --env dev`.
+- If `/api/me` answers 5xx the app retries, then shows "try again"; it only falls back to local/demo mode when there is no server at all.
 - Email (`/api/projects/:id/email`): optional secrets MAIL_FROM + RESEND_API_KEY, or a `send_email` binding named EMAIL. Only emails people in that project's contacts.
 - Each project module stores ONE JSON document in `docs` (kind = script | breakdown | shots | storyboard | schedule | callsheets | budget | contacts), with optimistic version locking.
 - Code and API names are English. All UI text lives in `site/js/i18n.js` in English AND Afrikaans: add every key in both. Keep the humour light and tasteful.
@@ -26,5 +29,5 @@ Working title "Draaiboek" (Afrikaans for screenplay); the name may still change.
 - Run locally: `node --experimental-sqlite tools/dev-server.mjs` then open http://localhost:8787
 
 ## Workflow
-Claude pushes a branch and opens a pull request; Ulrich merges; Cloudflare deploys `main` automatically.
+Claude pushes a branch and opens a pull request, and also force-pushes that branch to `dev` so it appears on the test site (draaiboek-dev). Ulrich tries it there with his own account, then merges; Cloudflare deploys `main` to the live site automatically.
 See ROADMAP.md for the phases.

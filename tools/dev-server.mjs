@@ -28,6 +28,6 @@ const PORT = Number(process.env.PORT) || 8787;
 http.createServer(async (req, res) => {
   const chunks = []; for await (const c of req) chunks.push(c);
   const body = chunks.length ? Buffer.concat(chunks) : undefined;
-  const r = await worker.fetch(new Request(`http://localhost:${PORT}${req.url}`, { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : body }), { DB, ASSETS, FILES, ...Object.fromEntries(['OWNER_EMAIL', 'MAIL_FROM', 'RESEND_API_KEY', 'PAYFAST_MERCHANT_ID', 'PAYFAST_MERCHANT_KEY', 'PAYFAST_PASSPHRASE', 'PAYFAST_MODE'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) });
+  const r = await worker.fetch(new Request(`http://localhost:${PORT}${req.url}`, { method: req.method, headers: req.headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : body }), { DB, ASSETS, FILES, ...Object.fromEntries(['OWNER_EMAIL', 'MAIL_FROM', 'RESEND_API_KEY', 'PAYFAST_MERCHANT_ID', 'PAYFAST_MERCHANT_KEY', 'PAYFAST_PASSPHRASE', 'PAYFAST_MODE', 'ADMIN_EMAILS', 'STAGE'].filter((k) => process.env[k]).map((k) => [k, process.env[k]])) });
   res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(Buffer.from(await r.arrayBuffer()));
 }).listen(PORT, () => console.log(`Draaiboek running on http://localhost:${PORT}`));
