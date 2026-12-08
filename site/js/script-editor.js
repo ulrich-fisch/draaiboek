@@ -12,6 +12,8 @@
   const FDX_TYPES = { 'Scene Heading': 'scene', Action: 'action', Character: 'character', Parenthetical: 'parenthetical', Dialogue: 'dialogue', Transition: 'transition', Shot: 'shot', General: 'action' };
   const FDX_NAMES = Object.fromEntries(Object.entries(FDX_TYPES).filter(([k]) => k !== 'General').map(([k, v]) => [v, k]));
   const h = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
+  const MAC = /Mac|iPhone|iPad/.test(navigator.platform || '');
+  const K = (s) => (MAC ? s.replace(/Ctrl\+/g, '⌘').replace(/Alt\+/g, '⌥').replace(/Shift\+/g, '⇧') : s);
   const blankDoc = () => ({ titlePage: { title: '', credit: '', author: '', source: '', draft: '', contact: '' }, elements: [{ t: 'scene', x: '' }], settings: { paper: 'a4', numbers: false, bold: true, breaks: true, marks: true }, revision: null });
 
   function mount(root, opts) {
@@ -57,6 +59,7 @@
               </div>
             </div>
             <button class="btn ghost se-help" data-i18n="help"></button>
+            <button class="btn ghost se-tools-btn" title="Alt+\\">🛠 <span data-i18n="wt_tools"></span></button>
           </div>
           <div class="se-status" aria-live="polite"></div>
         </div>
@@ -73,6 +76,7 @@
             <div class="se-paper-wrap"><div class="se-paper" contenteditable="true" spellcheck="true" role="textbox" aria-multiline="true"></div><div class="pb-layer" aria-hidden="true"></div></div>
             <div class="se-ac" hidden></div>
           </div>
+          <aside class="se-tools" hidden></aside>
         </div>
         <div class="se-foot"></div>
         <input type="file" class="se-file" accept=".fountain,.spmd,.txt,.fdx,text/plain" hidden>
@@ -81,10 +85,15 @@
     const $ = (s) => root.querySelector(s);
     const paper = $('.se-paper'), scroll = $('.se-scroll'), typeSel = $('.se-type'), status = $('.se-status'), list = $('.se-list'), acBox = $('.se-ac');
     let tab = 'scenes';
+    // Writing tools: view preferences live in this browser
+    const pref = (k, d) => { try { const v = localStorage.getItem('draaiboek_se_' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } };
+    const setPref = (k, v) => { try { localStorage.setItem('draaiboek_se_' + k, JSON.stringify(v)); } catch (e) { /* storage off */ } };
+    let zoomPref = pref('zoom', 'fit'), currentZoom = 1, typewriter = !!pref('typewriter', false), focusMode = false;
+    let sessionStart = null, lastPages = 0, changedCache = [];
 
     function fillTypeSelect() {
       typeSel.innerHTML = '';
-      ORDER.forEach((k, i) => { const o = h('option', '', `${t('el_' + k)}  (Ctrl+${i + 1})`); o.value = k; typeSel.appendChild(o); });
+      ORDER.forEach((k, i) => { const o = h('option', '', `${t('el_' + k)}  (${K('Alt+' + (i + 1))})`); o.value = k; typeSel.appendChild(o); });
     }
     fillTypeSelect();
 
@@ -122,7 +131,10 @@
     function fit() {
       const inch = 96, w = (doc.settings.paper === 'letter' ? 8.5 : 8.27) * inch;
       const avail = scroll.clientWidth - 32;
-      paper.parentElement.style.zoom = avail > 0 && avail < w ? (avail / w).toFixed(3) : '';
+      const fitZ = avail > 0 && avail < w ? avail / w : 1;
+      currentZoom = zoomPref === 'fit' ? fitZ : Math.max(0.3, Math.min(3, Number(zoomPref) || 1));
+      paper.parentElement.style.zoom = Math.abs(currentZoom - 1) < 0.001 ? '' : currentZoom.toFixed(3);
+      const zl = root.querySelector('.st-zoom-val'); if (zl) zl.textContent = Math.round(currentZoom * 100) + '%';
     }
     const onResize = () => fit();
     window.addEventListener('resize', onResize);
@@ -220,7 +232,7 @@
       const c = caret();
       const el = doc.elements[i];
       if (!el || el.t === type) return;
-      pushUndo();
+      pushUndo(); lastSnap = 0; // typing afterwards is its own undo step
       el.t = type;
       if (type === 'parenthetical' && !el.x.trim()) el.x = '()';
       if (el.t !== 'parenthetical' && el.x === '()') el.x = '';
@@ -375,7 +387,7 @@
       pushUndo(); const p = deleteSelection(s.c); full(); setCaret(p.i, p.o); changed();
     });
     paper.addEventListener('drop', (e) => e.preventDefault());
-    const onSel = () => { if (document.activeElement === paper) { const c = caret(); if (c && doc.elements[c.i]) { typeSel.value = doc.elements[c.i].t; markCurrentScene(c.i); } } };
+    const onSel = () => { if (document.activeElement === paper) { const c = caret(); if (c && doc.elements[c.i]) { lastCaret = c; typeSel.value = doc.elements[c.i].t; markCurrentScene(c.i); updateTools(); } } };
     document.addEventListener('selectionchange', onSel);
     paper.addEventListener('blur', () => setTimeout(acHide, 150));
     typeSel.addEventListener('change', () => { const c = lastCaret; paper.focus(); if (c) { setCaret(c.i, c.o); syncAll(); setType(c.i, typeSel.value, true); } });
@@ -430,8 +442,13 @@
       if (blocks()[0]) blocks()[0].dataset.ph = doc.elements[0].t === 'scene' ? 'INT. / EXT. / BINNE. / BUITE.' : t('placeholder_start');
       markRevisions();
       const pages = paginate();
+      lastPages = pages || st.pages || 0;
+      if (sessionStart === null) sessionStart = st.words;
+      changedCache = changedIdx();
+      if (findBox && !findBox.hidden && findState.q) { findState.matches = findMatches(); if (findState.cur >= findState.matches.length) findState.cur = findState.matches.length - 1; paintFind(); findCount(); }
       $('.se-foot').textContent = [st.scenes === 1 ? t('scene1') : t('scenes', { n: st.scenes }), pages ? (pages === 1 ? t('page1') : t('pages', { n: pages })) : t('est_pages', { n: Fountain.fmtPages(st.pages) }), t('words', { n: st.words.toLocaleString() }), doc.revision ? revLabel() : ''].filter(Boolean).join('  ·  ');
       drawList(st);
+      updateTools();
       if (opts.onStats) opts.onStats(st);
     }
     function drawList(st) {
@@ -724,6 +741,322 @@
       setTimeout(() => { window.print(); document.title = prevTitle; setTimeout(done, 500); }, 50);
     }
 
+    // ---------- Writing tools panel (right) and keyboard shortcuts ----------
+    const tools = $('.se-tools');
+    const ZOOMS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+    let findBox = null, qInput = null, repInput = null, caseBox = null;
+    const findState = { q: '', matches: [], cur: -1 };
+    const kbd = (s) => h('kbd', '', K(s));
+    function toolBtn(label, keys, onClick, cls) {
+      const b = h('button', 'st-btn' + (cls ? ' ' + cls : '')); b.type = 'button';
+      b.appendChild(h('span', 'st-l', label)); if (keys) b.appendChild(kbd(keys));
+      b.title = label + (keys ? ` (${K(keys)})` : '');
+      b.addEventListener('mousedown', (e) => e.preventDefault()); // keep the cursor where it is in the script
+      b.addEventListener('click', onClick);
+      return b;
+    }
+    const section = (key) => { const sc = h('div', 'st-sec'); sc.appendChild(h('div', 'st-h', t(key))); tools.appendChild(sc); return sc; };
+    function drawTools() {
+      tools.innerHTML = '';
+      if (!readOnly) {
+        const ty = section('wt_type');
+        const grid = h('div', 'st-types');
+        ORDER.forEach((k, i) => { const b = toolBtn(t('el_' + k), 'Alt+' + (i + 1), () => applyType(k), 'st-type'); b.dataset.k = k; grid.appendChild(b); });
+        ty.append(grid, h('p', 'st-hint', t('wt_type_hint')));
+        const ed = section('wt_edit');
+        const row = h('div', 'st-row');
+        row.append(toolBtn('↶ ' + t('wt_undo'), 'Ctrl+Z', doUndo, 'st-undo'), toolBtn('↷ ' + t('wt_redo'), MAC ? 'Ctrl+Shift+Z' : 'Ctrl+Y', doRedo, 'st-redo'));
+        ed.appendChild(row);
+      }
+      const fs = section('wt_find_sec');
+      fs.appendChild(toolBtn('🔍 ' + t('wt_find'), 'Ctrl+F', () => openFind(false)));
+      if (!readOnly) fs.appendChild(toolBtn('⇄ ' + t('wt_replace'), 'Ctrl+H', () => openFind(true)));
+      fs.appendChild(toolBtn('↧ ' + t('wt_goto'), 'Ctrl+G', gotoScene));
+      findBox = h('div', 'st-find'); findBox.hidden = true; fs.appendChild(findBox); buildFind();
+      const vw = section('wt_view');
+      const z = h('div', 'st-zoom');
+      z.append(toolBtn('−', 'Alt+-', () => zoomStep(-1), 'st-z'), h('span', 'st-zoom-val', Math.round(currentZoom * 100) + '%'), toolBtn('+', 'Alt+=', () => zoomStep(1), 'st-z'));
+      vw.append(z, toolBtn('↔ ' + t('wt_fit'), 'Alt+0', () => setZoom('fit'), 'st-fit'), toolBtn('◱ ' + t('wt_focus'), 'Ctrl+Shift+F', toggleFocus, 'st-focus'), toolBtn('⌨ ' + t('wt_typewriter'), 'Alt+Y', toggleTypewriter, 'st-tw'));
+      const rv = section('wt_rev');
+      const line = h('div', 'st-rev'); line.append(h('i', 'st-sw'), h('div', 'st-rev-t'));
+      line.lastChild.append(h('b', 'st-rev-l'), h('small', 'st-rev-n'));
+      rv.appendChild(line);
+      rv.appendChild(toolBtn('👁 ' + t('wt_marks'), 'Alt+M', toggleMarks, 'st-marks'));
+      const nav = h('div', 'st-row'); nav.append(toolBtn('↑ ' + t('wt_prev_change'), 'Alt+↑', () => jumpChange(-1), 'st-chg'), toolBtn('↓ ' + t('wt_next_change'), 'Alt+↓', () => jumpChange(1), 'st-chg'));
+      rv.appendChild(nav);
+      if (!readOnly) rv.appendChild(toolBtn('★ ' + t('rev_start'), 'Alt+R', startRevision, 'st-revstart'));
+      if (!readOnly) {
+        const ss = section('wt_session');
+        ss.appendChild(h('div', 'st-stats'));
+        const gl = h('label', 'st-goal'); const gi = h('input'); gi.type = 'number'; gi.min = 0; gi.step = 50; gi.placeholder = '500'; gi.value = pref('goal', '') || '';
+        gi.oninput = () => { setPref('goal', Number(gi.value) || ''); updateTools(); };
+        gl.append(h('span', '', t('wt_goal')), gi); ss.append(gl, h('div', 'st-bar', ''));
+        ss.lastChild.appendChild(h('i'));
+      }
+      const foot = h('div', 'st-foot');
+      foot.append(toolBtn('⌨ ' + t('wt_shortcuts'), 'Ctrl+/', shortcutsDialog), toolBtn('✕ ' + t('wt_hide'), 'Alt+\\', () => toggleTools(false)));
+      tools.appendChild(foot);
+      updateTools();
+    }
+    function updateTools() {
+      if (!tools || !tools.firstChild) return;
+      const c = (document.activeElement === paper && caret()) || lastCaret;
+      const cur = c && doc.elements[c.i] ? doc.elements[c.i].t : null;
+      tools.querySelectorAll('.st-type').forEach((b) => b.classList.toggle('on', b.dataset.k === cur));
+      const u = tools.querySelector('.st-undo'), r = tools.querySelector('.st-redo');
+      if (u) u.disabled = !undo.length; if (r) r.disabled = !redo.length;
+      const zl = tools.querySelector('.st-zoom-val'); if (zl) zl.textContent = Math.round(currentZoom * 100) + '%';
+      tools.querySelector('.st-fit').classList.toggle('on', zoomPref === 'fit');
+      tools.querySelector('.st-focus').classList.toggle('on', focusMode);
+      tools.querySelector('.st-tw').classList.toggle('on', typewriter);
+      const n = changedCache.length;
+      tools.querySelector('.st-sw').style.background = doc.revision ? REV_HEX[doc.revision.n % 9] : 'transparent';
+      tools.querySelector('.st-rev-l').textContent = revLabel();
+      tools.querySelector('.st-rev-n').textContent = !doc.revision ? t('wt_no_rev') : n === 1 ? t('wt_changed1') : t('wt_changed', { n });
+      const mk = tools.querySelector('.st-marks'); mk.disabled = !doc.revision; mk.classList.toggle('on', !!doc.revision && doc.settings.marks !== false);
+      tools.querySelectorAll('.st-chg').forEach((b) => { b.disabled = !n; });
+      const stats = tools.querySelector('.st-stats');
+      if (stats && lastStats) {
+        const delta = lastStats.words - (sessionStart || 0);
+        stats.innerHTML = '';
+        [[t('wt_s_words'), (delta > 0 ? '+' : '') + delta.toLocaleString()], [t('wt_s_pages'), Fountain.fmtPages ? Fountain.fmtPages(lastPages) : String(lastPages)], [t('wt_s_time'), t('wt_s_min', { n: Math.max(1, Math.round(lastPages)) })]]
+          .forEach(([a, b]) => { const d = h('div'); d.append(h('span', '', a), h('b', '', b)); stats.appendChild(d); });
+        const goal = Number(pref('goal', '')) || 0, bar = tools.querySelector('.st-bar');
+        bar.hidden = !goal;
+        if (goal) { const pct = Math.max(0, Math.min(100, (delta / goal) * 100)); bar.firstChild.style.width = pct + '%'; bar.classList.toggle('done', pct >= 100); bar.title = pct >= 100 ? t('wt_goal_done') : Math.round(pct) + '%'; }
+      }
+    }
+    function toggleTools(show) {
+      const on = show === undefined ? tools.hidden : show;
+      tools.hidden = !on; setPref('tools', on);
+      $('.se-tools-btn').classList.toggle('on', on);
+      fit(); refresh();
+    }
+    function applyType(k) {
+      if (readOnly) return;
+      const c = (document.activeElement === paper && caret()) || lastCaret;
+      paper.focus(); if (!c) return;
+      setCaret(c.i, c.o); syncAll(); setType(c.i, k, true); lastCaret = caret() || c; updateTools();
+    }
+    function doUndo() { if (readOnly) return; paper.focus(); syncAll(); restore(undo, redo); updateTools(); }
+    function doRedo() { if (readOnly) return; paper.focus(); restore(redo, undo); updateTools(); }
+    function setZoom(z) { zoomPref = z; setPref('zoom', z); fit(); refresh(); updateTools(); }
+    function zoomStep(d) {
+      const next = d > 0 ? ZOOMS.find((x) => x > currentZoom + 0.005) || ZOOMS[ZOOMS.length - 1] : [...ZOOMS].reverse().find((x) => x < currentZoom - 0.005) || ZOOMS[0];
+      setZoom(next);
+    }
+    function toggleFocus() { focusMode = !focusMode; document.body.classList.toggle('se-focus', focusMode); fit(); refresh(); updateTools(); if (focusMode) Production.toast(t('wt_focus_on', { k: K('Ctrl+Shift+F') })); }
+    function centerCaret() {
+      const sel = getSelection(); if (!sel.rangeCount) return;
+      let rect = sel.getRangeAt(0).getBoundingClientRect();
+      if (!rect.height) { const b = blockOf(sel.anchorNode); if (!b) return; rect = b.getBoundingClientRect(); }
+      const sr = scroll.getBoundingClientRect();
+      scroll.scrollTop += (rect.top + rect.height / 2) - (sr.top + sr.height / 2);
+    }
+    function toggleTypewriter() { typewriter = !typewriter; setPref('typewriter', typewriter); if (typewriter) centerCaret(); updateTools(); }
+    paper.addEventListener('input', () => { if (typewriter) requestAnimationFrame(centerCaret); });
+    paper.addEventListener('keyup', (e) => { if (typewriter && ['Enter', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Backspace'].includes(e.key)) requestAnimationFrame(centerCaret); });
+    function changedIdx() {
+      if (!doc.revision) return [];
+      const base = new Set(doc.revision.base || []), out = [];
+      doc.elements.forEach((el, i) => { if (el.x.trim() && !base.has(elHash(el))) out.push(i); });
+      return out;
+    }
+    function toggleMarks() {
+      if (!doc.revision) return;
+      doc.settings.marks = doc.settings.marks === false;
+      applySettings(); markRevisions();
+      if (!readOnly) changed();
+      updateTools();
+    }
+    function jumpChange(d) {
+      if (!readOnly) syncAll();
+      const idx = changedIdx(); changedCache = idx;
+      if (!idx.length) return;
+      const c = (document.activeElement === paper && caret()) || lastCaret || { i: -1 };
+      let target = d > 0 ? idx.find((i) => i > c.i) : [...idx].reverse().find((i) => i < c.i);
+      if (target === undefined) target = d > 0 ? idx[0] : idx[idx.length - 1];
+      if (!readOnly) paper.focus();
+      setCaret(target, 0); lastCaret = { i: target, o: 0 };
+      blocks()[target].scrollIntoView({ block: 'center' });
+      updateTools();
+    }
+    // Find and replace (matches are highlighted with the CSS Highlight API where the browser has it)
+    function buildFind() {
+      findBox.innerHTML = '';
+      qInput = h('input', 'st-q'); qInput.type = 'search'; qInput.placeholder = t('wt_find_ph');
+      repInput = h('input', 'st-rep'); repInput.placeholder = t('wt_replace_ph');
+      const cl = h('label', 'st-case'); caseBox = h('input'); caseBox.type = 'checkbox'; cl.append(caseBox, h('span', '', t('wt_case')));
+      const nav = h('div', 'st-row st-findnav');
+      const cnt = h('small', 'st-count');
+      nav.append(toolBtn('↑', 'Shift+Enter', () => findStep(-1, false)), toolBtn('↓', 'Enter', () => findStep(1, false)));
+      const reps = h('div', 'st-row st-reps');
+      reps.append(toolBtn(t('wt_replace_one'), '', replaceOne), toolBtn(t('wt_replace_all'), '', replaceAll));
+      const close = h('button', 'icon st-fclose', '✕'); close.type = 'button'; close.title = 'Esc'; close.onclick = closeFind;
+      const top = h('div', 'st-ftop'); top.append(qInput, close);
+      findBox.append(top, repInput, cl, cnt, nav, reps);
+      qInput.oninput = () => { findState.q = qInput.value; runFind(false); };
+      caseBox.onchange = () => runFind(false);
+      qInput.onkeydown = (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); findStep(e.shiftKey ? -1 : 1, false); }
+        else if (e.key === 'Escape') { e.preventDefault(); closeFind(); }
+      };
+      repInput.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); replaceOne(); } else if (e.key === 'Escape') { e.preventDefault(); closeFind(); } };
+    }
+    function openFind(withReplace) {
+      if (tools.hidden) toggleTools(true);
+      findBox.hidden = false;
+      repInput.hidden = readOnly || !withReplace; findBox.querySelector('.st-reps').hidden = readOnly || !withReplace;
+      const sel = String(getSelection()).trim();
+      if (sel && sel.length < 60 && !sel.includes('\n') && document.activeElement === paper) { qInput.value = sel; findState.q = sel; }
+      qInput.focus(); qInput.select();
+      runFind(false);
+    }
+    function closeFind() { findBox.hidden = true; clearFindPaint(); findState.matches = []; findState.cur = -1; paper.focus(); if (lastCaret) setCaret(lastCaret.i, lastCaret.o); }
+    function findMatches() {
+      if (!readOnly) syncAll();
+      const q = findState.q, out = [];
+      if (!q) return out;
+      const cs = caseBox && caseBox.checked, needle = cs ? q : q.toLowerCase();
+      doc.elements.forEach((el, i) => { const hay = cs ? el.x : el.x.toLowerCase(); let o = hay.indexOf(needle); while (o >= 0) { out.push({ i, o, len: q.length }); o = hay.indexOf(needle, o + needle.length); } });
+      return out;
+    }
+    function rangeAt(i, a, b) {
+      const blk = blocks()[i]; if (!blk) return null;
+      const pos = (o) => { const w = document.createTreeWalker(blk, NodeFilter.SHOW_TEXT); let n, left = o; while ((n = w.nextNode())) { if (left <= n.length) return [n, left]; left -= n.length; } return null; };
+      const s0 = pos(a), e0 = pos(b); if (!s0 || !e0) return null;
+      const r = document.createRange(); r.setStart(s0[0], s0[1]); r.setEnd(e0[0], e0[1]); return r;
+    }
+    const canPaint = () => typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight !== 'undefined';
+    function paintFind() {
+      if (!canPaint()) return;
+      const all = new Highlight(), cur = new Highlight();
+      findState.matches.forEach((m, k) => { const r = rangeAt(m.i, m.o, m.o + m.len); if (r) (k === findState.cur ? cur : all).add(r); });
+      CSS.highlights.set('se-find', all); CSS.highlights.set('se-find-cur', cur);
+    }
+    function clearFindPaint() { if (canPaint()) { CSS.highlights.delete('se-find'); CSS.highlights.delete('se-find-cur'); } }
+    function findCount() {
+      const el = findBox && findBox.querySelector('.st-count'); if (!el) return;
+      const n = findState.matches.length;
+      el.textContent = !findState.q ? '' : n ? t('wt_count', { c: findState.cur + 1, n }) : t('wt_no_match');
+    }
+    function runFind(keepIndex) {
+      findState.matches = findMatches();
+      const n = findState.matches.length;
+      if (!keepIndex) {
+        const c = lastCaret || { i: 0, o: 0 };
+        const k = findState.matches.findIndex((m) => m.i > c.i || (m.i === c.i && m.o >= c.o));
+        findState.cur = n ? (k < 0 ? 0 : k) : -1;
+      } else if (findState.cur >= n) findState.cur = n - 1;
+      showCur(false);
+    }
+    function showCur(select) {
+      paintFind(); findCount();
+      const m = findState.matches[findState.cur]; if (!m) return;
+      const blk = blocks()[m.i]; if (!blk) return;
+      const rect = blk.getBoundingClientRect(), sr = scroll.getBoundingClientRect();
+      if (rect.top < sr.top + 60 || rect.bottom > sr.bottom - 60) blk.scrollIntoView({ block: 'center' });
+      if (select) { if (!readOnly) paper.focus(); const r = rangeAt(m.i, m.o, m.o + m.len); if (r) { const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); } lastCaret = { i: m.i, o: m.o }; }
+    }
+    function findStep(d, select) {
+      if (!findState.q) { openFind(false); return; }
+      if (!findState.matches.length) findState.matches = findMatches();
+      const n = findState.matches.length; if (!n) { findCount(); return; }
+      findState.cur = (findState.cur + d + n) % n;
+      showCur(select);
+    }
+    function replaceOne() {
+      if (readOnly) return;
+      if (!findState.matches.length) runFind(false);
+      const m = findState.matches[findState.cur]; if (!m) return;
+      pushUndo();
+      const el = doc.elements[m.i];
+      el.x = el.x.slice(0, m.o) + repInput.value + el.x.slice(m.o + m.len);
+      rerender(m.i, m.i + 1); changed(); lastSnap = 0;
+      runFind(true);
+    }
+    function replaceAll() {
+      if (readOnly) return;
+      const ms = findMatches(); if (!ms.length) return;
+      pushUndo();
+      for (let k = ms.length - 1; k >= 0; k--) { const m = ms[k], el = doc.elements[m.i]; el.x = el.x.slice(0, m.o) + repInput.value + el.x.slice(m.o + m.len); }
+      full(); changed(); lastSnap = 0;
+      Production.toast(ms.length === 1 ? t('wt_replaced1') : t('wt_replaced', { n: ms.length }));
+      runFind(false);
+    }
+    function gotoScene() {
+      if (!readOnly) syncAll();
+      const scenes = []; doc.elements.forEach((el, i) => { if (el.t === 'scene') scenes.push(i); });
+      if (!scenes.length) return;
+      const f = h('div', 'form');
+      const l = h('label'); const inp = h('input'); inp.type = 'number'; inp.min = 1; inp.max = scenes.length; inp.value = 1;
+      l.append(h('span', '', t('wt_goto_label', { n: scenes.length })), inp); f.appendChild(l);
+      App.dialog(t('wt_goto'), f, t('wt_go'), () => {
+        const n = Math.max(1, Math.min(scenes.length, Math.round(Number(inp.value) || 1)));
+        const i = scenes[n - 1];
+        if (!readOnly) paper.focus();
+        setCaret(i, 0); lastCaret = { i, o: 0 }; blocks()[i].scrollIntoView({ block: 'start' });
+      });
+      setTimeout(() => { inp.focus(); inp.select(); }, 40);
+    }
+    function shortcutsDialog() {
+      const box = h('div', 'st-keys');
+      const group = (title, rows) => {
+        box.appendChild(h('h3', '', title));
+        const tb = h('table');
+        rows.forEach(([what, ...keys]) => { const tr = h('tr'); tr.appendChild(h('td', '', what)); const td = h('td'); keys.forEach((k, i) => { if (i) td.append(' / '); td.appendChild(kbd(k)); }); tr.appendChild(td); tb.appendChild(tr); });
+        box.appendChild(tb);
+      };
+      if (!readOnly) {
+        group(t('wt_type'), [...ORDER.map((k, i) => [t('el_' + k), 'Alt+' + (i + 1), 'Ctrl+' + (i + 1)]), [t('wt_sc_tab'), 'Tab', 'Shift+Tab'], [t('wt_sc_enter'), 'Enter']]);
+        group(t('wt_edit'), [[t('wt_undo'), 'Ctrl+Z'], [t('wt_redo'), 'Ctrl+Y', 'Ctrl+Shift+Z'], [t('wt_sc_save'), 'Ctrl+S']]);
+      }
+      group(t('wt_find_sec'), [[t('wt_find'), 'Ctrl+F'], ...(readOnly ? [] : [[t('wt_replace'), 'Ctrl+H']]), [t('wt_sc_next'), 'F3', 'Enter'], [t('wt_sc_prev'), 'Shift+F3', 'Shift+Enter'], [t('wt_goto'), 'Ctrl+G']]);
+      group(t('wt_view'), [[t('wt_zoom_in'), 'Alt+='], [t('wt_zoom_out'), 'Alt+-'], [t('wt_fit'), 'Alt+0'], [t('wt_focus'), 'Ctrl+Shift+F', 'Esc'], [t('wt_typewriter'), 'Alt+Y'], [t('wt_tools'), 'Alt+\\']]);
+      group(t('wt_rev'), [[t('wt_marks'), 'Alt+M'], [t('wt_next_change'), 'Alt+↓'], [t('wt_prev_change'), 'Alt+↑'], ...(readOnly ? [] : [[t('rev_start'), 'Alt+R']])]);
+      box.appendChild(h('p', 'muted small', t('wt_sc_note')));
+      const close = App.dialog(t('wt_sc_title'), box, t('back'), () => {});
+      close.el.querySelector('.modal-actions .btn.ghost').hidden = true;
+      close.el.classList.add('wide');
+    }
+    // Shortcuts that work anywhere on the Script page (the script's own keys are handled first, in the editor)
+    const onKey = (e) => {
+      if (e.defaultPrevented || document.querySelector('.modal-back')) return;
+      const mod = e.ctrlKey || e.metaKey, key = e.key, code = e.code;
+      const inPaper = document.activeElement === paper;
+      const inField = !inPaper && /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+      const stop = (fn) => { e.preventDefault(); fn(); };
+      if (mod && e.shiftKey && !e.altKey && code === 'KeyF') return stop(toggleFocus);
+      if (mod && !e.shiftKey && !e.altKey && code === 'KeyF') return stop(() => openFind(false));
+      if (mod && !e.altKey && code === 'KeyH' && !readOnly) return stop(() => openFind(true));
+      if (mod && !e.altKey && code === 'KeyG') return stop(gotoScene);
+      if (mod && (code === 'Slash' || key === '/')) return stop(shortcutsDialog);
+      if (key === 'F3') return stop(() => findStep(e.shiftKey ? -1 : 1, true));
+      if (key === 'Escape' && focusMode && !ac) return stop(toggleFocus);
+      if (e.altKey && !mod) {
+        const digit = /^Digit([1-7])$/.exec(code);
+        if (digit && !readOnly) return stop(() => applyType(ORDER[Number(digit[1]) - 1]));
+        if (code === 'Equal' || code === 'NumpadAdd') return stop(() => zoomStep(1));
+        if (code === 'Minus' || code === 'NumpadSubtract') return stop(() => zoomStep(-1));
+        if (code === 'Digit0' || code === 'Numpad0') return stop(() => setZoom('fit'));
+        if (code === 'KeyM') return stop(toggleMarks);
+        if (code === 'KeyY') return stop(toggleTypewriter);
+        if (code === 'ArrowDown') return stop(() => jumpChange(1));
+        if (code === 'ArrowUp') return stop(() => jumpChange(-1));
+        if (code === 'KeyR' && !readOnly) return stop(startRevision);
+        if (code === 'Backslash' || code === 'IntlBackslash') return stop(() => toggleTools());
+      }
+      if (!inPaper && !inField && mod && !readOnly) {
+        if (/^[1-7]$/.test(key)) return stop(() => applyType(ORDER[Number(key) - 1]));
+        if (!e.shiftKey && code === 'KeyZ') return stop(doUndo);
+        if (code === 'KeyY' || (e.shiftKey && code === 'KeyZ')) return stop(doRedo);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    $('.se-tools-btn').addEventListener('click', () => toggleTools());
+    drawTools();
+    toggleTools(!!pref('tools', window.innerWidth >= 1280));
+
     // ---------- Loading ----------
     function normalize(d) {
       const base = blankDoc();
@@ -752,7 +1085,7 @@
     })();
 
     return {
-      relabel() { fillTypeSelect(); I18N.apply(root); setStatus(lastStatus[0], lastStatus[1]); refresh(); onSel(); },
+      relabel() { fillTypeSelect(); I18N.apply(root); drawTools(); setStatus(lastStatus[0], lastStatus[1]); refresh(); onSel(); },
       async flush() { clearTimeout(saveTimer); while (saving) await new Promise((r) => setTimeout(r, 50)); if (dirty) await save(); },
       destroy() {
         if (dirty) save();
@@ -760,6 +1093,9 @@
         window.removeEventListener('beforeunload', onUnload);
         document.removeEventListener('selectionchange', onSel);
         document.removeEventListener('click', closeMenus);
+        document.removeEventListener('keydown', onKey);
+        document.body.classList.remove('se-focus');
+        clearFindPaint();
       },
     };
   }
