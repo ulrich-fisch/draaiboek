@@ -84,6 +84,10 @@
 - [x] Reports: costs, hours per person, hours per job; PDF and Excel
 - [x] Repeat bookings (every 1/2/4 weeks) and copy a week
 
+## Writing: beat board, revision-aware breakdown (DONE)
+- [x] Beat board with templates, drag and drop, outline view, send to / pull from the script
+- [x] Breakdown follows revisions: removed words flagged, revised scenes, omitted scenes, to-do markers
+
 ## Later
 - Link with Stroom / Stream (Cinema Club creators)
 - Changes from Ulrich after testing

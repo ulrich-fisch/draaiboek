@@ -10,7 +10,7 @@ const TRIAL_DAYS = 14;         // every new account gets Pro features (not unlim
 const MAX_MEMBERS = 50;        // team members per project
 const COOKIE = 'draaiboek_session';
 const MAX_DOC_BYTES = 2_000_000; // ~2 MB of JSON per document (a feature script is ~150 KB)
-export const DOC_KINDS = new Set(['script', 'breakdown', 'shots', 'storyboard', 'schedule', 'callsheets', 'budget', 'contacts']);
+export const DOC_KINDS = new Set(['script', 'beats', 'breakdown', 'shots', 'storyboard', 'schedule', 'callsheets', 'budget', 'contacts']);
 // Images live in the R2 bucket bound as FILES, under p<projectId>/<random name>
 export const USER_DOC_KINDS = new Set(['planner', 'prefs']); // prefs: personal settings such as keyboard shortcuts
 const MAIL_MAX_RECIPIENTS = 60;

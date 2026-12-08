@@ -1153,6 +1153,10 @@
       if (dirty) { setStatus('unsaved', 'warn'); save(); } else setStatus(Store.mode === 'local' ? 'saved_local' : 'saved', 'ok');
       if (readOnly) { paper.contentEditable = 'false'; root.querySelector('.se').classList.add('readonly'); }
       else { paper.focus(); setCaret(doc.elements.length - 1, doc.elements[doc.elements.length - 1].x.length); }
+      // Opened from the beat board ("open in script"): jump to that scene
+      let goto = null; try { goto = sessionStorage.getItem('draaiboek_goto'); sessionStorage.removeItem('draaiboek_goto'); } catch (e) { /* ignore */ }
+      const gi = goto ? doc.elements.findIndex((el) => el.id === goto) : -1;
+      if (gi >= 0) { setCaret(gi, 0); lastCaret = { i: gi, o: 0 }; setTimeout(() => blocks()[gi] && blocks()[gi].scrollIntoView({ block: 'start' }), 60); }
       loadComments();
     })();
 
