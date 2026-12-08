@@ -83,13 +83,16 @@
       <div class="pm fl-pm">
         <div class="se-toolbar fl-toolbar">
           <div class="seg fl-view own"><button data-v="people" data-i18n="pl_people"></button><button data-v="projects" data-i18n="pl_projects"></button></div>
+          <div class="seg fl-mine" hidden><button data-m="1" data-i18n="ms_title"></button><button data-m="0" data-i18n="ms_whole"></button></div>
           <b class="fl-shared-title" hidden></b>
           <button class="btn ghost small pl-today" data-i18n="pl_today"></button>
           <div class="fl-nav"><button class="icon pl-prev" aria-label="◀">‹</button><b class="pl-range"></b><button class="icon pl-next" aria-label="▶">›</button></div>
           <div class="seg fl-zoom"><button data-z="days" data-i18n="pl_zoom_days"></button><button data-z="weeks" data-i18n="pl_zoom_weeks"></button><button data-z="months" data-i18n="pl_zoom_months"></button></div>
           <select class="fl-proj own"></select>
           <button class="btn ghost small fl-costs own">R <span data-i18n="pl_show_costs"></span></button>
-          <button class="btn ghost small fl-report own">🧾 <span data-i18n="pl_cost_report"></span></button>
+          <button class="btn ghost small fl-free own">🔍 <span data-i18n="fr_btn"></span></button>
+          <button class="btn ghost small fl-report own">🧾 <span data-i18n="pl_reports"></span></button>
+          <button class="btn ghost small fl-copy own">⧉ <span data-i18n="cw_btn"></span></button>
           <button class="btn ghost small fl-team own">👥 <span data-i18n="pl_team"></span></button>
           <button class="btn ghost small fl-gear own">🎥 <span data-i18n="pl_gear"></span></button>
           <button class="btn ghost small fl-dl own">⚑ <span data-i18n="pl_deadline"></span></button>
@@ -128,7 +131,7 @@
       auto = []; people = new Map(); byName = new Map();
       const addPerson = (name, email, kind, role, extra) => {
         const k = email ? keyOf(name, email) : resolve(name); if (!k) return null;
-        if (!people.has(k)) people.set(k, { key: k, name: name || email, kinds: new Set(), roles: new Set(), team: false, capacity: DEFAULT_CAP, email: '', phone: '', rate: 0, unit: 'day' });
+        if (!people.has(k)) people.set(k, { key: k, name: name || email, kinds: new Set(), roles: new Set(), tags: [], team: false, capacity: DEFAULT_CAP, email: '', phone: '', rate: 0, unit: 'day' });
         const pp = people.get(k);
         if (name) byName.set(String(name).trim().toUpperCase(), k);
         if (kind) pp.kinds.add(kind);
@@ -138,7 +141,7 @@
         return k;
       };
       // Team first: their rates and hours win over what projects say
-      (P().team || []).forEach((m) => { if (m.name || m.email) addPerson(m.name, m.email, null, m.role, { team: true, capacity: num(m.capacity) || DEFAULT_CAP, phone: m.phone || '', rate: rate(m.rate), unit: m.unit === 'hour' ? 'hour' : 'day', days: Array.isArray(m.days) && m.days.length ? m.days.slice() : undefined }); });
+      (P().team || []).forEach((m) => { if (m.name || m.email) addPerson(m.name, m.email, null, m.role, { team: true, capacity: num(m.capacity) || DEFAULT_CAP, phone: m.phone || '', rate: rate(m.rate), unit: m.unit === 'hour' ? 'hour' : 'day', days: Array.isArray(m.days) && m.days.length ? m.days.slice() : undefined, tags: String(m.tags || '').split(',').map((x) => x.trim()).filter(Boolean) }); });
       // Gear named exactly like an Equipment or Vehicles element in a breakdown is booked on that scene's shoot days
       autoGear = [];
       const gearByName = new Map(gearList().filter((g) => g.name).map((g) => [g.name.trim().toLowerCase(), g.id]));
@@ -301,7 +304,27 @@
     }
 
     // ---------- Drawing ----------
+    // Shared view: the viewer's own row, as a phone-friendly list
+    const myRow = () => { const em = String((App.user && App.user.email) || '').toLowerCase(); return ((sharedData && sharedData.snapshot && sharedData.snapshot.rows) || []).find((r) => r.key === em) || null; };
+    function drawMine() {
+      const r = myRow(), today = iso(new Date());
+      const bars = r ? (r.bars || []).filter((b) => b.end >= today && b.status !== 'declined').sort((a, b) => a.start.localeCompare(b.start)).map((b) => ({ ...b, hours: b.partial ? b.hours : null })) : [];
+      const labels = new Set(bars.map((b) => b.label));
+      body.innerHTML = '';
+      const box = h('div', 'ms-in');
+      MySchedule.render(box, { name: r ? r.name : '', owner: (sharedData && sharedData.owner) || '', bars, deadlines: deadlines().filter((x) => x.date >= today && labels.has(x.target)), updated: sharedData && sharedData.snapshot ? sharedData.snapshot.at : null });
+      body.appendChild(box);
+    }
+
     function draw() {
+      if (shared) {
+        const mineSeg = pane.querySelector('.fl-mine');
+        mineSeg.hidden = !myRow();
+        const mine = !!myRow() && localView.mine !== false;
+        mineSeg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', (b.dataset.m === '1') === mine));
+        pane.querySelectorAll('.fl-nav, .fl-zoom, .pl-today, .pl-clash').forEach((e) => { e.hidden = mine; });
+        if (mine) { pane.querySelector('.fl-shared-title').hidden = false; pane.querySelector('.fl-shared-title').textContent = t('pl_shared_title', { n: (sharedData && sharedData.owner) || '' }); drawMine(); return; }
+      }
       const old = body.querySelector('.fl'); if (old) scrollLeft = old.scrollLeft;
       const z = ZOOM[zoom()], W = z.w, days = [];
       for (let i = 0; i < z.weeks * 7; i++) { const d = new Date(start); d.setDate(d.getDate() + i); days.push(d); }
@@ -688,20 +711,24 @@
       const ls = h('label'); ls.append(h('span', '', t('pl_start')), sd); const le = h('label'); le.append(h('span', '', t('pl_end')), ed);
       dates.append(ls, le); f.appendChild(dates);
       const note = lbl('pl_gear_note', h('input')); note.value = x.note || ''; note.maxLength = 120;
+      const rp = repeatPicker(f);
       let close = null;
       if (!isNew) {
         const acts = h('div', 'rq-actions');
         const del = h('button', 'btn ghost small danger-text', t('pl_delete_booking')); del.type = 'button';
         del.onclick = () => { P().bookings = P().bookings.filter((y) => y.id !== b.id); changed(); buildAuto(); draw(); if (close) close(); };
-        acts.appendChild(del); f.appendChild(acts);
+        acts.appendChild(del); seriesButton(acts, b, () => close && close()); f.appendChild(acts);
       }
       close = App.dialog(t('pl_gear_booking'), f, t('save'), () => {
         const tg = tp.read();
         const g = gearOf(item.value);
         Object.assign(x, { gear: item.value, person: '', kind: 'gear', project: tg.startsWith('p:') ? tg.slice(2) : '', job: tg.startsWith('j:') ? tg.slice(2) : '', status: stat.value,
           start: sd.value || iso(new Date()), end: ed.value && ed.value >= sd.value ? ed.value : sd.value, units: g && Number(g.qty) > 1 ? Math.max(1, Math.min(Number(g.qty), Math.round(Number(units.value) || 1))) : 1, note: note.value });
-        if (!P().bookings.some((y) => y.id === x.id)) P().bookings.push(x); else Object.assign(P().bookings.find((y) => y.id === x.id), x);
+        const real = P().bookings.find((y) => y.id === x.id);
+        if (!real) P().bookings.push(x); else Object.assign(real, x);
+        const extra = addRepeats(real || x, rp.read());
         changed(); buildAuto(); draw();
+        if (extra) Production.toast(t('rp_done', { n: extra + 1 }));
       });
     }
 
@@ -768,6 +795,135 @@
       });
     }
 
+    // ---------- Who's free? Find people (or gear) free on given dates, by role or skill ----------
+    function freeDialog() {
+      const f = h('div', 'form');
+      const ql = h('label'); const q = h('input'); q.placeholder = t('fr_role_ph'); q.setAttribute('list', 'fr-roles'); ql.append(h('span', '', t('fr_role')), q); f.appendChild(ql);
+      const dl = h('datalist'); dl.id = 'fr-roles';
+      const known = new Set(); people.forEach((p) => { p.roles.forEach((r) => r && known.add(r)); (p.tags || []).forEach((x) => known.add(x)); });
+      [...known].sort().forEach((r) => { const o = h('option'); o.value = r; dl.appendChild(o); }); f.appendChild(dl);
+      const next = monday(new Date()); next.setDate(next.getDate() + 7);
+      const two = h('div', 'pl-dates');
+      const a = h('input'); a.type = 'date'; a.value = iso(next); const z = h('input'); z.type = 'date'; z.value = addDays(iso(next), 2);
+      const la = h('label'); la.append(h('span', '', t('pl_start')), a); const lz = h('label'); lz.append(h('span', '', t('pl_end')), z);
+      two.append(la, lz); f.appendChild(two);
+      const gl = h('label', 'chk'); const gc = h('input'); gc.type = 'checkbox'; gl.append(gc, h('span', '', t('fr_gear'))); f.appendChild(gl);
+      const out = h('div', 'fr-list'); f.appendChild(out);
+      let close = null;
+      const run = () => {
+        out.innerHTML = '';
+        let from = a.value, to = z.value && z.value >= a.value ? z.value : a.value;
+        if (!from) return;
+        if (dayDiff(from, to) > 62) to = addDays(from, 62);
+        const saved = filter; filter = ''; const rows = peopleRows(); filter = saved;
+        const words = q.value.toLowerCase().split(/[,\s]+/).filter(Boolean);
+        const n = dayDiff(from, to) + 1;
+        const res = [];
+        rows.forEach((r) => {
+          if (r.group === 'gear' && !gc.checked) return;
+          const hay = [r.name, r.sub, ...(r.person && r.person.roles ? [...r.person.roles] : []), ...((r.person && r.person.tags) || []), r.gearId ? t('gk_' + ((gearOf(r.gearId) || {}).kind || 'other')) : ''].join(' ').toLowerCase();
+          if (words.length && !words.every((w) => hay.includes(w))) return;
+          let free = 0, part = 0, away = 0;
+          const busy = [];
+          for (let d = from; d <= to; d = addDays(d, 1)) {
+            if (!worksOn(r.days, d)) { away++; continue; }
+            let load = 0, off = false, what = '';
+            r.bars.forEach((b) => { if (b.status === 'declined' || b.start > d || b.end < d) return; if (b.kind === 'off') off = true; else { load += b.hours || r.capacity; what = what || b.label; } });
+            if (off || load >= r.capacity - 0.01) busy.push({ d, what: off ? t('bk_off') : what });
+            else if (load > 0) { part++; free++; } else free++;
+          }
+          res.push({ r, free, part, away, busy, n });
+        });
+        res.sort((x, y) => (y.free === y.n) - (x.free === x.n) || y.free - x.free || x.r.name.localeCompare(y.r.name));
+        if (!res.length) { out.appendChild(h('p', 'muted small', t('fr_none'))); return; }
+        res.slice(0, 60).forEach((x) => {
+          const it = h('div', 'fr-item ' + (x.free === x.n ? 'ok' : x.free ? 'some' : 'no'));
+          const av = h('span', 'fl-av' + (x.r.group === 'gear' ? ' sq gear' : ''), x.r.group === 'gear' ? x.r.icon || '📦' : initials(x.r.name)); av.style.background = x.r.color;
+          const info = h('div', 'fr-info');
+          info.append(h('b', '', x.r.name), h('small', 'muted', [x.r.sub, ...((x.r.person && x.r.person.tags) || [])].filter(Boolean).join(' · ')));
+          const sum = x.free === x.n ? t('fr_all_free', { n: x.n }) : x.free ? t('fr_some_free', { f: x.free, n: x.n }) : t('fr_busy');
+          info.appendChild(h('span', 'fr-sum', sum + (x.part ? ' · ' + t('fr_part', { n: x.part }) : '') + (x.away ? ' · ' + t('fr_away', { n: x.away }) : '')));
+          if (x.busy.length) info.appendChild(h('small', 'fr-busy', x.busy.slice(0, 4).map((b) => `${Production.fmtDay(b.d)}: ${b.what}`).join(' · ') + (x.busy.length > 4 ? ' …' : '')));
+          const book = h('button', 'btn small' + (x.free === x.n ? '' : ' ghost'), t('fr_book')); book.type = 'button';
+          book.onclick = () => { close(); editBooking(null, x.r.gearId ? { gear: x.r.gearId } : x.r.name, from, to); };
+          it.append(av, info, book); out.appendChild(it);
+        });
+      };
+      [q, a, z].forEach((e) => { e.oninput = run; }); gc.onchange = run; a.onchange = () => { if (z.value < a.value) z.value = a.value; run(); }; z.onchange = run;
+      q.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); run(); } };
+      run();
+      close = App.dialog(t('fr_title'), f, t('back'), () => {});
+      close.el.querySelector('.modal-actions .btn.ghost').hidden = true;
+      close.el.classList.add('wide');
+      setTimeout(() => q.focus(), 40);
+    }
+
+    // ---------- Copy a week's bookings to another week ----------
+    function copyWeekDialog() {
+      const f = h('div', 'form');
+      const thisMon = iso(monday(new Date())), lastMon = addDays(thisMon, -7);
+      const two = h('div', 'pl-dates');
+      const a = h('input'); a.type = 'date'; a.value = lastMon; const z = h('input'); z.type = 'date'; z.value = thisMon;
+      const la = h('label'); la.append(h('span', '', t('cw_from')), a); const lz = h('label'); lz.append(h('span', '', t('cw_to')), z);
+      two.append(la, lz); f.appendChild(two);
+      const chk = (k, on) => { const l = h('label', 'chk'); const c = h('input'); c.type = 'checkbox'; c.checked = on; l.append(c, h('span', '', t(k))); f.appendChild(l); return c; };
+      const cp = chk('cw_people', true), cg = chk('cw_gear', true), cpen = chk('cw_pencil', true);
+      if (filter) f.appendChild(h('p', 'note small', t('cw_only', { n: targetName(filter) })));
+      const info = h('p', 'muted small'); f.appendChild(info);
+      const snap = (v) => iso(monday(parse(v || thisMon)));
+      const pick = () => {
+        const from = snap(a.value), to = addDays(from, 6);
+        return (P().bookings || []).filter((b) => b.start >= from && b.start <= to && (b.gear ? cg.checked : cp.checked) && (!filter || filter === (b.project ? 'p:' + b.project : b.job ? 'j:' + b.job : 'x')));
+      };
+      const upd = () => { const n = pick().length; info.textContent = t(n === 0 ? 'cw_count_none' : n === 1 ? 'cw_count_one' : 'cw_count', { n, a: Production.fmtDay(snap(a.value)), b: Production.fmtDay(snap(z.value)) }); };
+      [a, z].forEach((e) => { e.onchange = upd; }); [cp, cg].forEach((e) => { e.onchange = upd; });
+      upd();
+      App.dialog(t('cw_title'), f, t('cw_go'), () => {
+        const shift = dayDiff(snap(a.value), snap(z.value));
+        const list = pick();
+        if (!shift || !list.length) throw Object.assign(new Error(), { code: 'generic' });
+        list.forEach((b) => {
+          const c = { ...b, id: Production.newId(), start: addDays(b.start, shift), end: addDays(b.end || b.start, shift) };
+          delete c.series;
+          if (cpen.checked && !b.gear && b.kind !== 'off') { c.status = 'pencil'; c.statusAt = Date.now(); }
+          P().bookings.push(c);
+        });
+        changed(); buildAuto();
+        start = monday(parse(snap(z.value))); scrollLeft = 0; draw();
+        Production.toast(t(list.length === 1 ? 'cw_done_one' : 'cw_done', { n: list.length }));
+      });
+    }
+
+    // ---------- Repeat ("every Monday for 6 weeks") ----------
+    function repeatPicker(f) {
+      const row = h('div', 'pl-dates pl-repeat');
+      const rl = h('label'); const every = h('select');
+      [['0', 'rp_none'], ['1', 'rp_week'], ['2', 'rp_2weeks'], ['4', 'rp_4weeks']].forEach(([v, k]) => { const o = h('option', '', t(k)); o.value = v; every.appendChild(o); });
+      rl.append(h('span', '', t('rp_repeat')), every);
+      const cl = h('label'); const count = h('input'); count.type = 'number'; count.min = 2; count.max = 52; count.value = 6; cl.append(h('span', '', t('rp_times')), count);
+      cl.hidden = true; every.onchange = () => { cl.hidden = every.value === '0'; };
+      row.append(rl, cl); f.appendChild(row);
+      return { read: () => ({ every: Number(every.value) || 0, count: Math.max(2, Math.min(52, Math.round(Number(count.value) || 2))) }) };
+    }
+    // Adds the copies after the first booking; all of them share a series id
+    function addRepeats(x, rp) {
+      if (!rp.every) return 0;
+      x.series = x.series || Production.newId();
+      const len = dayDiff(x.start, x.end || x.start);
+      for (let i = 1; i < rp.count; i++) {
+        const s0 = addDays(x.start, 7 * rp.every * i);
+        P().bookings.push({ ...x, id: Production.newId(), start: s0, end: addDays(s0, len) });
+      }
+      return rp.count - 1;
+    }
+    function seriesButton(acts, b, done) {
+      const n = b && b.series ? P().bookings.filter((y) => y.series === b.series).length : 0;
+      if (n < 2) return;
+      const del = h('button', 'btn ghost small danger-text', t('rp_delete_all', { n })); del.type = 'button';
+      del.onclick = () => { P().bookings = P().bookings.filter((y) => y.series !== b.series); changed(); buildAuto(); draw(); done(); };
+      acts.appendChild(del);
+    }
+
     // ---------- Booking dialog ----------
     function editBooking(b, person, from, to) {
       if ((b && b.gear) || (person && person.gear)) return gearBooking(b, b ? b.gear : person.gear, from, to);
@@ -799,6 +955,7 @@
       dates.append(ls, le); f.appendChild(dates);
       const hrs = lbl('pl_hours', h('input')); hrs.type = 'number'; hrs.min = 0.5; hrs.max = 24; hrs.step = 0.5; hrs.value = x.hours || ''; hrs.placeholder = t('pl_hours_hint');
       const note = lbl('pl_note', h('input')); note.value = x.note || ''; note.maxLength = 120;
+      const rp = repeatPicker(f);
       const rq = !isNew && reqFor(b.id);
       if (rq) f.appendChild(h('p', 'note small', t('rq_last', { s: rq.status === 'pending' ? t('st_waiting') : t('st_' + rq.status) }) + (rq.note ? ` · “${rq.note}”` : '')));
       let close = null;
@@ -816,8 +973,11 @@
       const commit = () => {
         if (!who.value.trim()) throw Object.assign(new Error(), { code: 'generic' });
         read();
-        if (!P().bookings.some((y) => y.id === x.id)) P().bookings.push(x); else Object.assign(P().bookings.find((y) => y.id === x.id), x);
+        const real = P().bookings.find((y) => y.id === x.id);
+        if (!real) P().bookings.push(x); else Object.assign(real, x);
+        const extra = addRepeats(real || x, rp.read());
         changed(); buildAuto(); draw();
+        if (extra) Production.toast(t('rp_done', { n: extra + 1 }));
       };
       const acts = h('div', 'rq-actions');
       const ask = h('button', 'btn ghost small', '✓ ' + t('rq_ask')); ask.type = 'button';
@@ -833,6 +993,7 @@
         const del = h('button', 'btn ghost small danger-text', t('pl_delete_booking')); del.type = 'button';
         del.onclick = () => { P().bookings = P().bookings.filter((y) => y.id !== b.id); changed(); buildAuto(); draw(); if (close) close(); };
         acts.appendChild(del);
+        seriesButton(acts, b, () => close && close());
       }
       f.appendChild(acts);
       close = App.dialog(t('pl_edit_booking'), f, t('save'), commit);
@@ -924,6 +1085,19 @@
       const reset = h('button', 'btn ghost small danger-text', t('cal_reset')); reset.type = 'button';
       reset.onclick = () => { m.calToken = randHex(); inp.value = calUrl(m.calToken); apple.href = inp.value.replace(/^https?:/, 'webcal:'); if (onReset) onReset(); };
       row.append(copy, apple, reset); f.appendChild(row);
+      // Phone page with just their upcoming bookings (same private key as the calendar)
+      f.appendChild(h('h3', 'cal-h', '📱 ' + t('ms_link')));
+      f.appendChild(h('p', 'muted small', t('ms_link_hint', { n: m.name || m.email })));
+      const myUrl = () => `${location.origin}/my.html?t=${m.calToken}`;
+      const mi = h('input'); mi.readOnly = true; mi.value = myUrl(); mi.onclick = () => mi.select(); f.appendChild(mi);
+      const row2 = h('div', 'rq-actions');
+      const copy2 = h('button', 'btn small', '🔗 ' + t('cal_copy')); copy2.type = 'button';
+      copy2.onclick = async () => { try { await navigator.clipboard.writeText(mi.value); Production.toast(t('rq_copied')); } catch (e) { mi.select(); } };
+      const wa = h('a', 'btn ghost small', '💬 ' + t('rq_whatsapp')); wa.target = '_blank'; wa.rel = 'noopener';
+      const waHref = () => { let n = String(m.phone || '').replace(/[^\d+]/g, ''); if (n.startsWith('0')) n = '27' + n.slice(1); return `https://wa.me/${n.replace('+', '')}?text=${encodeURIComponent(t('ms_wa_text', { n: String(m.name || '').split(' ')[0], o: (App.user && App.user.name) || 'Draaiboek', u: myUrl() }))}`; };
+      wa.href = waHref();
+      row2.append(copy2, wa); f.appendChild(row2);
+      reset.addEventListener('click', () => { mi.value = myUrl(); wa.href = waHref(); });
       f.appendChild(h('p', 'note small', t('cal_save_first')));
       const close = App.dialog(t('cal_title', { n: m.name || m.email }), f, t('back'), () => {});
       close.el.querySelector('.modal-actions .btn.ghost').hidden = true;
@@ -946,7 +1120,7 @@
           cal.onclick = () => { if (!m.calToken) m.calToken = randHex(); calDialog(m); };
           const x = h('button', 'icon', '✕'); x.type = 'button'; x.title = t('remove'); x.onclick = () => { draft.splice(draft.indexOf(m), 1); drawTeam(); };
           const top = h('div', 'pl-tline');
-          top.append(field('name', t('ct_name'), null, ''), field('role', t('ct_role'), null, ''), field('email', t('ct_email'), 'email', 'name@example.co.za'), field('phone', t('pl_phone'), 'tel', '082 123 4567'));
+          top.append(field('name', t('ct_name'), null, ''), field('role', t('ct_role'), null, ''), field('tags', t('pl_tags'), null, t('pl_tags_ph')), field('email', t('ct_email'), 'email', 'name@example.co.za'), field('phone', t('pl_phone'), 'tel', '082 123 4567'));
           const bottom = h('div', 'pl-tline');
           bottom.append(cap, rt, ul, shl, cal, x);
           // Working days: leave all off when they can work any day
@@ -979,77 +1153,140 @@
       drawTeam();
       box.appendChild(list);
       const close = App.dialog(t('pl_team_title'), box, t('save'), () => {
-        P().team = draft.filter((m) => (m.name || '').trim() || (m.email || '').trim()).map((m) => ({ id: m.id || Production.newId(), name: (m.name || '').trim(), role: (m.role || '').trim(), email: (m.email || '').trim(), phone: (m.phone || '').trim(), capacity: num(m.capacity) || '', rate: rate(m.rate) || '', unit: m.unit === 'hour' ? 'hour' : 'day', share: !!m.share, calToken: m.calToken || undefined, days: Array.isArray(m.days) && m.days.length && m.days.length < 7 ? m.days.filter((v) => v >= 1 && v <= 7) : undefined }));
+        P().team = draft.filter((m) => (m.name || '').trim() || (m.email || '').trim()).map((m) => ({ id: m.id || Production.newId(), name: (m.name || '').trim(), role: (m.role || '').trim(), tags: String(m.tags || '').split(',').map((x) => x.trim()).filter(Boolean).join(', ').slice(0, 200), email: (m.email || '').trim(), phone: (m.phone || '').trim(), capacity: num(m.capacity) || '', rate: rate(m.rate) || '', unit: m.unit === 'hour' ? 'hour' : 'day', share: !!m.share, calToken: m.calToken || undefined, days: Array.isArray(m.days) && m.days.length && m.days.length < 7 ? m.days.filter((v) => v >= 1 && v <= 7) : undefined }));
         changed(); buildAuto(); draw();
       });
       close.el.classList.add('wide');
     }
 
-    // ---------- Crew costs report: who do I owe what this month ----------
+    // ---------- Reports: costs (who do I owe what), hours per person, hours per job; PDF and Excel ----------
+    function monthLines(from, to) {
+      const out = [];
+      const everyone = [...[...people.values()].sort((x, y) => x.name.localeCompare(y.name)), ...gearList().map(gearAsPerson).sort((x, y) => x.name.localeCompare(y.name))];
+      everyone.forEach((p) => {
+        (p.isGear ? gearBars(p.gear, '') : personBars(p, '')).forEach((b) => {
+          if (b.kind === 'off' || b.status === 'declined' || b.end < from || b.start > to) return;
+          const days = billableDays(b, from, to); if (!days) return;
+          out.push({ p, who: p.name, isGear: !!p.isGear, job: b.label || t('pl_no_project'),
+            task: p.isGear ? t('gk_' + (p.gear.kind || 'other')) + ((b.hours || 1) > 1 ? ' ×' + b.hours : '') : b.auto ? t('bk_shoot') : t('bk_' + b.kind),
+            days, hours: p.isGear ? 0 : (b.hours || p.capacity) * days, amount: costOf(b, p, from, to), confirmed: b.status === 'confirmed' });
+        });
+      });
+      return out;
+    }
+    const r1 = (v) => Math.round(v * 10) / 10;
     function reportDialog() {
-      let month = iso(new Date()).slice(0, 7);
+      let month = iso(new Date()).slice(0, 7), tab = 'costs';
       const box = h('div', 'cr');
       const nav = h('div', 'cr-nav');
       const prev = h('button', 'icon', '‹'); const next = h('button', 'icon', '›'); const label = h('b');
       nav.append(prev, label, next);
+      const tabs = h('div', 'seg cr-tabs');
+      [['costs', 'rp_costs'], ['person', 'rp_person'], ['job', 'rp_job']].forEach(([k, l]) => { const b = h('button', '', t(l)); b.type = 'button'; b.dataset.k = k; b.onclick = () => { tab = k; build(); }; tabs.appendChild(b); });
       const content = h('div');
-      box.append(nav, content, h('p', 'muted small', t('cr_hint')));
-      let rows = [];
+      const hint = h('p', 'muted small');
+      box.append(nav, tabs, content, hint);
+      let lines = [], from = '', to = '';
+      const range = () => { from = month + '-01'; const d = parse(from); d.setMonth(d.getMonth() + 1); d.setDate(0); to = iso(d); };
+      const table = (heads, numeric) => { const tbl = h('table', 'cr-t'); const hr = h('tr'); heads.forEach((k, i) => hr.appendChild(h('th', numeric.includes(i) ? 'n' : '', k))); tbl.appendChild(hr); return tbl; };
+      const tr = (cells, cls, numeric) => { const r = h('tr', cls || ''); cells.forEach((c, i) => r.appendChild(c instanceof Node ? (() => { const td = h('td', numeric.includes(i) ? 'n' : ''); td.appendChild(c); return td; })() : h('td', numeric.includes(i) ? 'n' : '', c))); return r; };
+      // Groups lines by a key, keeping first-seen order
+      const groupBy = (list, key) => { const m = new Map(); list.forEach((l) => { const k = key(l); if (!m.has(k)) m.set(k, []); m.get(k).push(l); }); return m; };
+      const sumOf = (list, f) => list.reduce((x, l) => x + l[f], 0);
+
       const build = () => {
-        const from = month + '-01', d = parse(from); d.setMonth(d.getMonth() + 1); d.setDate(0); const to = iso(d);
+        range();
         label.textContent = parse(from).toLocaleDateString(loc(), { month: 'long', year: 'numeric' });
-        rows = [];
-        const everyone = [...[...people.values()].sort((a, b) => a.name.localeCompare(b.name)), ...gearList().map(gearAsPerson).sort((a, b) => a.name.localeCompare(b.name))];
-        everyone.forEach((p) => {
-          if (!p.rate) return;
-          const lines = [];
-          (p.isGear ? gearBars(p.gear, '') : personBars(p, '')).forEach((b) => {
-            if (b.kind === 'off' || b.status === 'declined' || b.end < from || b.start > to) return;
-            const days = billableDays(b, from, to); if (!days) return;
-            const amount = costOf(b, p, from, to);
-            lines.push({ label: b.label, task: p.isGear ? t('gk_' + (p.gear.kind || 'other')) + ((b.hours || 1) > 1 ? ' ×' + b.hours : '') : b.auto ? t('bk_shoot') : t('bk_' + b.kind), days, hours: p.isGear ? '' : (b.hours || p.capacity) * days, amount, confirmed: b.status === 'confirmed' });
-          });
-          if (lines.length) rows.push({ p, lines, owed: lines.filter((l) => l.confirmed).reduce((a, l) => a + l.amount, 0), pencil: lines.filter((l) => !l.confirmed).reduce((a, l) => a + l.amount, 0) });
-        });
+        tabs.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.k === tab));
+        lines = monthLines(from, to);
         content.innerHTML = '';
-        if (!rows.length) { content.appendChild(h('p', 'muted pad', t('cr_none'))); return; }
-        const tbl = h('table', 'cr-t');
-        const hr = h('tr'); [t('cr_person'), t('cr_job'), t('cr_days'), t('cr_hours'), t('cr_amount'), t('cr_paid')].forEach((k) => hr.appendChild(h('th', '', k))); tbl.appendChild(hr);
-        let owed = 0, pencil = 0, gearHead = false;
-        rows.forEach((r) => {
-          if (r.p.isGear && !gearHead) { gearHead = true; const gh = h('tr', 'cr-group'); const td0 = h('td', '', t('pl_gear_group')); td0.colSpan = 6; gh.appendChild(td0); tbl.appendChild(gh); }
-          owed += r.owed; pencil += r.pencil;
-          r.lines.forEach((l, i) => {
-            const tr = h('tr', l.confirmed ? '' : 'pencil');
-            tr.appendChild(h('td', i ? '' : 'cr-name', i ? '' : r.p.name));
-            tr.append(h('td', '', `${l.label} · ${l.task}${l.confirmed ? '' : ' (' + t('st_pencil') + ')'}`), h('td', 'n', String(l.days)), h('td', 'n', l.hours === '' ? '' : String(Math.round(l.hours * 10) / 10)), h('td', 'n', money(l.amount)));
-            const td = h('td', 'n');
-            if (!i) { const cb = h('input'); cb.type = 'checkbox'; const key = month + '|' + r.p.key; cb.checked = !!(P().paid || {})[key]; cb.onchange = () => { P().paid = P().paid || {}; if (cb.checked) P().paid[key] = true; else delete P().paid[key]; saver.changed(); }; td.appendChild(cb); }
-            tr.appendChild(td);
-            tbl.appendChild(tr);
+        hint.textContent = tab === 'costs' ? t('cr_hint') : t('rp_hours_hint');
+        if (!lines.length) { content.appendChild(h('p', 'muted pad', t('cr_none'))); return; }
+        if (tab === 'costs') {
+          const priced = lines.filter((l) => l.p.rate);
+          if (!priced.length) { content.appendChild(h('p', 'muted pad', t('cr_none'))); return; }
+          const N = [2, 3, 4, 5];
+          const tbl = table([t('cr_person'), t('cr_job'), t('cr_days'), t('cr_hours'), t('cr_amount'), t('cr_paid')], N);
+          let owed = 0, pencil = 0, gearHead = false;
+          groupBy(priced, (l) => l.p.key).forEach((ls) => {
+            const p = ls[0].p;
+            if (p.isGear && !gearHead) { gearHead = true; const gh = h('tr', 'cr-group'); const td0 = h('td', '', t('pl_gear_group')); td0.colSpan = 6; gh.appendChild(td0); tbl.appendChild(gh); }
+            ls.forEach((l, i) => {
+              let paid = '';
+              if (!i) { paid = h('input'); paid.type = 'checkbox'; const key = month + '|' + p.key; paid.checked = !!(P().paid || {})[key]; paid.onchange = () => { P().paid = P().paid || {}; if (paid.checked) P().paid[key] = true; else delete P().paid[key]; saver.changed(); }; }
+              const row = tr([i ? '' : p.name, `${l.job} · ${l.task}${l.confirmed ? '' : ' (' + t('st_pencil') + ')'}`, String(l.days), l.isGear ? '' : String(r1(l.hours)), money(l.amount), paid], l.confirmed ? '' : 'pencil', N);
+              if (!i) row.firstChild.className = 'cr-name';
+              tbl.appendChild(row);
+              if (l.confirmed) owed += l.amount; else pencil += l.amount;
+            });
+            tbl.appendChild(tr(['', t('cr_total'), '', '', money(sumOf(ls, 'amount')), ''], 'cr-sub', N));
           });
-          const st = h('tr', 'cr-sub'); st.append(h('td', ''), h('td', '', t('cr_total')), h('td', ''), h('td', ''), h('td', 'n', money(r.owed + r.pencil)), h('td', '')); tbl.appendChild(st);
-        });
-        content.appendChild(tbl);
-        const sum = h('div', 'cr-sum');
-        sum.append(h('div', '', `${t('cr_owed')}: `), h('b', '', money(owed)), h('div', 'muted', `${t('cr_pencilled')}: ${money(pencil)}`));
-        content.appendChild(sum);
+          content.appendChild(tbl);
+          const sum = h('div', 'cr-sum'); sum.append(h('div', '', `${t('cr_owed')}: `), h('b', '', money(owed)), h('div', 'muted', `${t('cr_pencilled')}: ${money(pencil)}`)); content.appendChild(sum);
+        } else if (tab === 'person') {
+          const N = [2, 3, 4];
+          const tbl = table([t('cr_person'), t('cr_job'), t('cr_days'), t('cr_hours'), t('cr_amount')], N);
+          const crew = lines.filter((l) => !l.isGear);
+          groupBy(crew, (l) => l.p.key).forEach((ls) => {
+            let firstJob = true;
+            groupBy(ls, (l) => l.job).forEach((js, job) => tbl.appendChild(tr([firstJob ? (firstJob = false, ls[0].who) : '', job, String(sumOf(js, 'days')), String(r1(sumOf(js, 'hours'))), ls[0].p.rate ? money(sumOf(js, 'amount')) : '—'], '', N)));
+            tbl.appendChild(tr(['', t('cr_total'), String(sumOf(ls, 'days')), String(r1(sumOf(ls, 'hours'))), ls[0].p.rate ? money(sumOf(ls, 'amount')) : '—'], 'cr-sub', N));
+          });
+          content.appendChild(tbl);
+          const sum = h('div', 'cr-sum'); sum.append(h('div', '', `${t('rp_total_hours')}: `), h('b', '', String(r1(sumOf(crew, 'hours'))))); content.appendChild(sum);
+        } else {
+          const N = [2, 3, 4];
+          const tbl = table([t('cr_job'), t('rp_who'), t('cr_days'), t('cr_hours'), t('cr_amount')], N);
+          groupBy(lines, (l) => l.job).forEach((ls, job) => {
+            let firstRow = true;
+            groupBy(ls, (l) => l.p.key).forEach((ws) => {
+              tbl.appendChild(tr([firstRow ? job : '', ws[0].who + (ws[0].isGear ? ' (' + t('pl_gear') + ')' : ''), String(sumOf(ws, 'days')), ws[0].isGear ? '' : String(r1(sumOf(ws, 'hours'))), ws[0].p.rate ? money(sumOf(ws, 'amount')) : '—'], '', N));
+              firstRow = false;
+            });
+            tbl.appendChild(tr(['', t('cr_total'), '', String(r1(sumOf(ls, 'hours'))), ls.some((l) => l.p.rate) ? money(sumOf(ls, 'amount')) : '—'], 'cr-sub', N));
+          });
+          content.appendChild(tbl);
+        }
       };
       prev.onclick = () => { const d = parse(month + '-01'); d.setMonth(d.getMonth() - 1); month = iso(d).slice(0, 7); build(); };
       next.onclick = () => { const d = parse(month + '-01'); d.setMonth(d.getMonth() + 1); month = iso(d).slice(0, 7); build(); };
       build();
       const acts = h('div', 'rq-actions');
-      const pr = h('button', 'btn ghost small', t('print')); pr.type = 'button';
-      pr.onclick = () => { const root = h('div', 'crp'); root.appendChild(h('h1', '', `${t('pl_cost_report')} · ${label.textContent}`)); root.appendChild(content.cloneNode(true)); Production.printNode(root, '@page { size: A4; margin: 14mm; }', `${t('pl_cost_report')} ${month}`); };
-      const csv = h('button', 'btn ghost small', t('cr_csv')); csv.type = 'button';
-      csv.onclick = () => {
-        const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
-        const lines = [[t('cr_person'), t('cr_job'), t('pl_task'), t('pl_status'), t('cr_days'), t('cr_hours'), t('cr_amount')].map(q).join(',')];
-        rows.forEach((r) => r.lines.forEach((l) => lines.push([r.p.name, l.label, l.task, l.confirmed ? t('st_confirmed') : t('st_pencil'), l.days, l.hours, Math.round(l.amount * 100) / 100].map(q).join(','))));
-        const a = h('a'); a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' })); a.download = `draaiboek-crew-costs-${month}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 500);
+      const pr = h('button', 'btn ghost small', '📄 ' + t('rp_pdf')); pr.type = 'button';
+      pr.onclick = () => {
+        const root = h('div', 'crp');
+        root.appendChild(h('h1', '', `${t(tab === 'costs' ? 'rp_costs' : tab === 'person' ? 'rp_person' : 'rp_job')} · ${label.textContent}`));
+        const copy = content.cloneNode(true); copy.querySelectorAll('input[type=checkbox]').forEach((c, i) => { const real = content.querySelectorAll('input[type=checkbox]')[i]; c.replaceWith(document.createTextNode(real && real.checked ? '✓' : '')); });
+        root.appendChild(copy);
+        Production.printNode(root, '@page { size: A4; margin: 14mm; }', `Draaiboek ${month}`);
       };
-      acts.append(pr, csv); box.appendChild(acts);
-      const close = App.dialog(t('pl_cost_report'), box, t('back'), () => {});
+      const xl = h('button', 'btn ghost small', '📊 ' + t('rp_excel')); xl.type = 'button';
+      xl.onclick = () => {
+        range();
+        const all = monthLines(from, to);
+        const paidOf = (k) => ((P().paid || {})[month + '|' + k] ? '✓' : '');
+        const costRows = [[t('cr_person'), t('cr_job'), t('pl_task'), t('pl_status'), t('cr_days'), t('cr_hours'), t('cr_amount'), t('cr_paid')]];
+        all.filter((l) => l.p.rate).forEach((l) => costRows.push([l.who, l.job, l.task, l.confirmed ? t('st_confirmed') : t('st_pencil'), l.days, l.isGear ? '' : r1(l.hours), l.amount, paidOf(l.p.key)]));
+        const pr0 = all.filter((l) => l.p.rate);
+        costRows.push([t('cr_owed'), '', '', '', '', '', sumOf(pr0.filter((l) => l.confirmed), 'amount'), ''], [t('cr_pencilled'), '', '', '', '', '', sumOf(pr0.filter((l) => !l.confirmed), 'amount'), '']);
+        const personRows = [[t('cr_person'), t('cr_job'), t('cr_days'), t('cr_hours'), t('cr_amount')]], pBold = [];
+        groupBy(all.filter((l) => !l.isGear), (l) => l.p.key).forEach((ls) => {
+          groupBy(ls, (l) => l.job).forEach((js, job) => personRows.push([ls[0].who, job, sumOf(js, 'days'), r1(sumOf(js, 'hours')), ls[0].p.rate ? sumOf(js, 'amount') : '']));
+          pBold.push(personRows.length); personRows.push([ls[0].who + ' · ' + t('cr_total'), '', sumOf(ls, 'days'), r1(sumOf(ls, 'hours')), ls[0].p.rate ? sumOf(ls, 'amount') : '']);
+        });
+        const jobRows = [[t('cr_job'), t('rp_who'), t('cr_days'), t('cr_hours'), t('cr_amount')]], jBold = [];
+        groupBy(all, (l) => l.job).forEach((ls, job) => {
+          groupBy(ls, (l) => l.p.key).forEach((ws) => jobRows.push([job, ws[0].who + (ws[0].isGear ? ' (' + t('pl_gear') + ')' : ''), sumOf(ws, 'days'), ws[0].isGear ? '' : r1(sumOf(ws, 'hours')), ws[0].p.rate ? sumOf(ws, 'amount') : '']));
+          jBold.push(jobRows.length); jobRows.push([job + ' · ' + t('cr_total'), '', '', r1(sumOf(ls, 'hours')), ls.some((l) => l.p.rate) ? sumOf(ls, 'amount') : '']);
+        });
+        Xlsx.download(`draaiboek-${month}.xlsx`, [
+          { name: t('rp_costs'), rows: costRows, widths: [24, 32, 16, 12, 8, 8, 14, 7], money: [6], bold: [costRows.length - 2, costRows.length - 1] },
+          { name: t('rp_person'), rows: personRows, widths: [28, 34, 8, 8, 14], money: [4], bold: pBold },
+          { name: t('rp_job'), rows: jobRows, widths: [34, 28, 8, 8, 14], money: [4], bold: jBold },
+        ]);
+      };
+      acts.append(pr, xl); box.appendChild(acts);
+      const close = App.dialog(t('pl_reports'), box, t('back'), () => {});
       close.el.classList.add('wide');
       close.el.querySelector('.modal-actions .btn.ghost').hidden = true;
     }
@@ -1070,6 +1307,9 @@
     pane.querySelectorAll('.fl-zoom button').forEach((b) => { b.onclick = () => { setView('zoom', b.dataset.z); scrollLeft = null; draw(); }; });
     pane.querySelectorAll('.fl-view button').forEach((b) => { b.onclick = () => { setView('view', b.dataset.v); draw(); }; });
     projSel.onchange = () => { filter = projSel.value; draw(); };
+    pane.querySelectorAll('.fl-mine button').forEach((b) => { b.onclick = () => { localView.mine = b.dataset.m === '1'; draw(); }; });
+    pane.querySelector('.fl-free').onclick = () => freeDialog();
+    pane.querySelector('.fl-copy').onclick = () => copyWeekDialog();
 
     let poll = null;
     (async () => {
