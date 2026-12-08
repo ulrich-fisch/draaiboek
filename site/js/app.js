@@ -276,65 +276,291 @@
     });
   }
 
-  async function dashboard() {
+  // ---------- Home: one shell (menu on the left) for Overview, Projects, Crew planner, Gear ----------
+  // Each tab: [route, icon, i18n key, built?]. Add new home tools here.
+  const HOME_TABS = [
+    { group: 'home_g_studio', items: [['#/', '⌂', 'home_overview'], ['#/projects', '▦', 'my_projects'], ['#/planner', '▤', 'nav_bookings'], ['#/gear', '🎥', 'gear_title']] },
+    { group: 'home_g_soon', items: [['#/soon/addressbook', '☎', 'home_addressbook', 'soon'], ['#/soon/locations', '⌖', 'home_locations', 'soon']] },
+  ];
+  function homeShell(active, crumbs) {
     App.readOnly = false;
     view.innerHTML = '';
-    view.appendChild(topbar([{ text: t('my_projects') }]));
-    const main = h('main', 'dash');
-    const head = h('div', 'dash-head');
-    head.append(h('h1', '', t('my_projects')));
-    const actions = h('div', 'dash-actions');
-    const plan = h('a', 'btn ghost', '▤ ' + t('nav_bookings')); plan.href = '#/planner';
-    const nb = h('button', 'btn', '+ ' + t('new_project')); nb.onclick = newProject;
-    actions.append(plan, nb); head.appendChild(actions);
-    main.appendChild(head);
+    view.appendChild(topbar(crumbs));
+    const ws = h('div', 'ws home');
+    if (railMin()) ws.classList.add('rail-min');
+    const rail = h('nav', 'rail');
+    const item = (href, icon, key, soon, label) => {
+      const a = h('a', 'rail-item' + (href === active ? ' on' : '')); a.href = href; a.title = label || t(key);
+      const tx = h('span', 'ri-text', label || t(key)); if (!label) tx.dataset.i18n = key;
+      a.append(h('span', 'ri-icon', icon), tx);
+      if (soon) a.classList.add('soon-item'); // the group heading already says "coming soon"
+      return a;
+    };
+    HOME_TABS.forEach((g) => {
+      const gh = h('div', 'rail-group', t(g.group)); gh.dataset.i18n = g.group; rail.appendChild(gh);
+      g.items.forEach(([href, icon, key, soon]) => rail.appendChild(item(href, icon, key, soon)));
+    });
+    // Crew planners other people shared with me, and the admin screen
+    const extra = h('div', 'rail-extra'); rail.appendChild(extra);
+    if (!user.local) Store.sharedPlanners().then((list) => {
+      if (!list.length || !extra.isConnected) return;
+      const gh = h('div', 'rail-group', t('team_schedules')); gh.dataset.i18n = 'team_schedules'; extra.appendChild(gh);
+      list.forEach((x) => extra.appendChild(item(`#/planner/shared/${x.owner}`, '◔', '', false, x.name)));
+    }).catch(() => {});
+    if (user.admin) { const gh = h('div', 'rail-group', t('home_g_admin')); gh.dataset.i18n = 'home_g_admin'; rail.append(gh, item('#/admin', '⚙', 'ad_title')); }
+    const tog = h('button', 'rail-toggle'); tog.type = 'button';
+    const min = ws.classList.contains('rail-min'); tog.textContent = min ? '»' : '« ' + t('rail_hide'); tog.title = (min ? t('rail_show') : t('rail_hide')) + ` (${Hotkeys.label('rail')})`;
+    tog.onclick = () => toggleRail();
+    rail.appendChild(tog);
+    const pane = h('section', 'pane');
+    ws.append(rail, pane);
+    view.appendChild(ws);
+    return pane;
+  }
+  function homeCrumbs() {
+    const hs = location.hash;
+    if (hs === '#/projects') return [{ text: t('my_projects') }];
+    if (hs === '#/planner') return [{ text: t('nav_bookings') }];
+    if (hs.startsWith('#/planner/shared')) return [{ text: t('team_schedules') }];
+    if (hs === '#/gear') return [{ text: t('gear_title') }];
+    if (hs === '#/admin') return [{ text: t('ad_title') }];
+    if (hs.startsWith('#/soon/')) return [{ text: t('home_' + hs.slice(7)) }];
+    return [{ text: t('home_overview') }];
+  }
+  const isHome = (hs) => !/^#\/p\/\d+\//.test(hs);
+
+  // Data the Overview and Projects pages share (loaded once per visit)
+  async function homeData() {
+    const [projects, plan] = await Promise.all([
+      Store.projects(),
+      Store.loadUserDoc('planner').then((r) => r.data || {}).catch(() => ({})),
+    ]);
+    return { projects, plan };
+  }
+  const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const dayLabel = (s, today) => {
+    const d = new Date(s + 'T12:00:00'), n = Math.round((d - new Date(today + 'T12:00:00')) / 86400000);
+    if (n === 0) return t('ov_today'); if (n === 1) return t('ov_tomorrow');
+    return d.toLocaleDateString(I18N.lang === 'af' ? 'af-ZA' : 'en-ZA', { weekday: 'short', day: 'numeric', month: 'short' });
+  };
+  function trialNote(main) {
     if (user.local) main.appendChild(h('p', 'note', t('preview_note')));
     if (user.plan === 'trial') {
       const tn = h('p', 'note trial-note'); tn.append(t('plan_trial_left', { n: user.trial_days_left }) + ' ');
       const up = h('a', '', t('upgrade')); up.href = '#'; up.onclick = (e) => { e.preventDefault(); plansDialog(); }; tn.appendChild(up);
       main.appendChild(tn);
     }
-    // Crew planners other people shared with me
-    Store.sharedPlanners().then((list) => {
-      if (!list.length) return;
-      const row = h('div', 'shared-planners'); row.appendChild(h('span', 'muted small', t('team_schedules') + ':'));
-      list.forEach((x) => { const a = h('a', 'btn ghost small', '▤ ' + x.name); a.href = `#/planner/shared/${x.owner}`; row.appendChild(a); });
-      head.after(row);
-    }).catch(() => {});
+  }
+  function projectCard(p, onChange) {
+    const card = h('a', 'card'); card.href = `#/p/${p.id}/script`;
+    card.append(h('div', 'card-kind', t('kind_' + p.kind)), h('h3', '', p.title));
+    if (p.role && p.role !== 'owner') card.append(h('div', 'card-shared', `${t('shared_by', { n: p.owner_name || '?' })} · ${t(p.role === 'viewer' ? 'role_viewer' : 'role_editor')}`));
+    if (p.logline) card.append(h('p', 'card-log', p.logline));
+    const meta = [];
+    if (p.pages) meta.push(p.pages === 1 ? t('page1') : t('pages', { n: Fountain.fmtPages(p.pages) }));
+    if (p.scenes) meta.push(p.scenes === 1 ? t('scene1') : t('scenes', { n: p.scenes }));
+    meta.push(t('updated', { d: I18N.fmtDate(p.updated_at) }));
+    card.append(h('div', 'card-meta', meta.join(' · ')));
+    if (onChange) {
+      const more = h('div', 'card-more');
+      const edit = h('button', 'icon', '✎'); edit.title = t('rename');
+      edit.onclick = (e) => { e.preventDefault(); const { f, read } = projectForm(p); dialog(t('rename'), f, t('save'), async () => { await Store.updateProject(p.id, read()); onChange(); }); };
+      const del = h('button', 'icon', '🗑'); del.title = t('delete');
+      del.onclick = (e) => { e.preventDefault(); dialog(t('delete'), h('p', '', t('confirm_delete', { t: p.title })), t('delete'), async () => { await Store.deleteProject(p.id); onChange(); }, true); };
+      if (p.role === 'owner' || !p.role) more.append(edit, del); else if (p.role === 'editor') more.append(edit);
+      card.appendChild(more);
+    }
+    return card;
+  }
+
+  // ---------- Overview (the landing page) ----------
+  async function overview() {
+    const pane = homeShell('#/', homeCrumbs());
+    const main = h('main', 'dash ov');
+    pane.appendChild(main);
+    const hr = new Date().getHours();
+    const first = String(user.name || '').trim().split(/\s+/)[0];
+    const hero = h('div', 'ov-hero');
+    const ht = h('div');
+    ht.append(h('h1', '', t(hr < 12 ? 'ov_morning' : hr < 18 ? 'ov_afternoon' : 'ov_evening') + (first && !user.local ? ', ' + first : '')),
+      h('p', 'muted', new Date().toLocaleDateString(I18N.lang === 'af' ? 'af-ZA' : 'en-ZA', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })));
+    const acts = h('div', 'dash-actions');
+    const nb = h('button', 'btn', '+ ' + t('new_project')); nb.onclick = newProject;
+    const pl = h('a', 'btn ghost', '▤ ' + t('nav_bookings')); pl.href = '#/planner';
+    acts.append(pl, nb); hero.append(ht, acts);
+    main.appendChild(hero);
+    trialNote(main);
+    const body = h('div', 'ov-body'); body.appendChild(h('p', 'muted', t('loading')));
+    main.appendChild(body);
+    let data, sched = [];
+    try { data = await homeData(); } catch (e) { body.innerHTML = ''; body.appendChild(h('p', 'error', errText(e))); return; }
+    try { sched = await Store.planner(); } catch (e) { /* the overview still works without shoot days */ }
+    if (!body.isConnected) return;
+    body.innerHTML = '';
+    const { projects, plan } = data;
+    const today = isoDay(new Date()), horizon = isoDay(new Date(Date.now() + 21 * 86400000));
+    const titleOf = (id) => (projects.find((p) => String(p.id) === String(id)) || {}).title || '';
+    // Shoot days (from each project's schedule), planner bookings and deadlines in the next three weeks
+    const events = []; let shootAhead = 0;
+    (sched || []).forEach((p) => {
+      const days = (((p.docs || {}).schedule || {}).days || []).filter((d) => d.date && d.date >= today);
+      shootAhead += days.length;
+      days.forEach((d, i) => { if (d.date <= horizon) events.push({ date: d.date, icon: '🎬', title: t('ov_shoot_day', { n: ((p.docs.schedule.days || []).filter((x) => x.date).indexOf(d)) + 1 }), sub: p.title, href: `#/p/${p.id}/schedule`, kind: 'shoot' }); });
+    });
+    const jobs = plan.jobs || [], gear = plan.gear || [], team = plan.team || [];
+    (plan.bookings || []).filter((b) => b.status !== 'declined' && (b.end || b.start) >= today && b.start <= horizon).forEach((b) => {
+      const what = b.project ? titleOf(b.project) : b.job ? (jobs.find((j) => j.id === b.job) || {}).name : b.note;
+      const who = b.gear ? (gear.find((g) => g.id === b.gear) || {}).name : b.person;
+      if (!who) return;
+      events.push({ date: b.start < today ? today : b.start, icon: b.gear ? '🎥' : (b.status === 'confirmed' ? '●' : '◌'), title: who, sub: [what, b.status !== 'confirmed' ? t('st_' + b.status) : '', b.end && b.end !== b.start ? '→ ' + dayLabel(b.end, today) : ''].filter(Boolean).join(' · '), href: '#/planner', kind: 'booking' });
+    });
+    (plan.deadlines || []).filter((d) => d.date >= today && d.date <= horizon).forEach((d) => {
+      const tg = String(d.target || ''); const name = tg.startsWith('p:') ? titleOf(tg.slice(2)) : (jobs.find((j) => j.id === tg.slice(2)) || {}).name;
+      events.push({ date: d.date, icon: '⚑', title: d.label || t('dl_' + (d.kind || 'other')), sub: name || '', href: '#/planner', kind: 'deadline' });
+    });
+    events.sort((a, b) => a.date.localeCompare(b.date) || ['deadline', 'shoot', 'booking'].indexOf(a.kind) - ['deadline', 'shoot', 'booking'].indexOf(b.kind));
+
+    // Numbers at a glance
+    const pages = projects.reduce((a, p) => a + (Number(p.pages) || 0), 0);
+    const units = gear.reduce((a, g) => a + (Math.max(1, Number(g.qty) || 1)), 0);
+    const stats = h('div', 'ov-stats');
+    const tile = (icon, num, label, href) => { const a = h('a', 'ov-stat'); a.href = href; a.append(h('span', 'ov-si', icon), h('b', '', String(num)), h('span', '', label)); return a; };
+    stats.append(
+      tile('▦', projects.length, t(projects.length === 1 ? 'ov_projects1' : 'ov_projects'), '#/projects'),
+      tile('✎', pages ? Fountain.fmtPages(pages) : 0, t('ov_pages'), '#/projects'),
+      tile('🎬', shootAhead, t(shootAhead === 1 ? 'ov_shoot1' : 'ov_shoot'), '#/planner'),
+      tile('🎥', units, t(units === 1 ? 'ov_gear1' : 'ov_gear'), '#/gear'));
+    body.appendChild(stats);
+
+    const cols = h('div', 'ov-cols');
+    const left = h('div', 'ov-col'), right = h('div', 'ov-col');
+    cols.append(left, right); body.appendChild(cols);
+    const panel = (title, link, linkText) => {
+      const box = h('section', 'ov-card'); const hd = h('div', 'ov-card-head'); hd.appendChild(h('h2', '', title));
+      if (link) { const a = h('a', 'small', linkText); a.href = link; hd.appendChild(a); }
+      box.appendChild(hd); return box;
+    };
+
+    // Getting started (until it is all done, or hidden)
+    const steps = [
+      [projects.length > 0, 'ov_step_project', () => newProject()],
+      [projects.some((p) => p.scenes > 0), 'ov_step_write', () => { location.hash = projects.length ? `#/p/${projects[0].id}/script` : '#/'; if (!projects.length) newProject(); }],
+      [team.length > 0, 'ov_step_team', () => { location.hash = '#/planner'; }],
+      [gear.length > 0, 'ov_step_gear', () => { location.hash = '#/gear'; }],
+    ];
+    const hidden = (() => { try { return localStorage.getItem('draaiboek_onboard_hide') === '1'; } catch (e) { return false; } })();
+    const done = steps.filter((x) => x[0]).length;
+    if (!hidden && done < steps.length) {
+      const box = panel(t('ov_start'));
+      const hide = h('button', 'icon', '✕'); hide.title = t('ov_hide'); hide.onclick = () => { try { localStorage.setItem('draaiboek_onboard_hide', '1'); } catch (e) { /* storage off */ } box.remove(); };
+      box.querySelector('.ov-card-head').appendChild(hide);
+      const bar = h('div', 'ov-progress'); const fill = h('i'); fill.style.width = (done / steps.length * 100) + '%'; bar.appendChild(fill);
+      box.append(h('p', 'muted small', t('ov_start_n', { n: done, of: steps.length })), bar);
+      const ul = h('div', 'ov-steps');
+      steps.forEach(([ok, key, go]) => {
+        const b = h('button', 'ov-step' + (ok ? ' ok' : '')); b.type = 'button';
+        b.append(h('span', 'ov-tick', ok ? '✓' : ''), h('span', '', t(key)), h('span', 'ov-go', ok ? '' : '→'));
+        if (!ok) b.onclick = go; else b.disabled = true;
+        ul.appendChild(b);
+      });
+      box.appendChild(ul); left.appendChild(box);
+    }
+
+    // Recent projects
+    const rec = panel(t('ov_recent'), '#/projects', t('ov_all_projects') + ' →');
+    const rg = h('div', 'grid ov-grid');
+    const recent = projects.slice().sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0)).slice(0, 4);
+    if (!recent.length) {
+      const empty = h('div', 'ov-empty'); empty.append(h('div', 'clap', '🎬'), h('b', '', t('no_projects_title')), h('p', 'muted small', t('no_projects_body')));
+      const b = h('button', 'btn', '+ ' + t('new_project')); b.onclick = newProject; empty.appendChild(b); rec.appendChild(empty);
+    } else {
+      recent.forEach((p) => rg.appendChild(projectCard(p)));
+      const add = h('button', 'card card-add'); add.type = 'button'; add.append(h('span', 'ca-plus', '+'), h('span', '', t('new_project'))); add.onclick = newProject;
+      if (recent.length < 4) rg.appendChild(add);
+      rec.appendChild(rg);
+    }
+    left.appendChild(rec);
+
+    // Coming up
+    const up = panel(t('ov_coming'), '#/planner', t('nav_bookings') + ' →');
+    if (!events.length) up.appendChild(h('p', 'muted small ov-none', t('ov_nothing')));
+    else {
+      const list = h('div', 'ov-up'); let last = '', shown = 0;
+      events.forEach((ev) => {
+        if (shown >= 12) return; shown++;
+        if (ev.date !== last) { list.appendChild(h('div', 'ov-day' + (ev.date === today ? ' now' : ''), dayLabel(ev.date, today))); last = ev.date; }
+        const a = h('a', 'ov-ev ' + ev.kind); a.href = ev.href;
+        const tx = h('span', 'ov-ev-t'); tx.append(h('b', '', ev.title)); if (ev.sub) tx.append(h('small', '', ev.sub));
+        a.append(h('span', 'ov-ev-i', ev.icon), tx); list.appendChild(a);
+      });
+      if (events.length > shown) list.appendChild(h('p', 'muted small', t('ov_more', { n: events.length - shown })));
+      up.appendChild(list);
+    }
+    right.appendChild(up);
+
+    // Your tools
+    const tools = panel(t('ov_tools'));
+    const tl = h('div', 'ov-tools');
+    [['#/projects', '▦', 'my_projects', 'ov_tool_projects'], ['#/planner', '▤', 'nav_bookings', 'ov_tool_planner'], ['#/gear', '🎥', 'gear_title', 'ov_tool_gear']].forEach(([href, icon, k, d]) => {
+      const a = h('a', 'ov-tool'); a.href = href; const tx = h('span'); tx.append(h('b', '', t(k)), h('small', '', t(d))); a.append(h('span', 'ov-ti', icon), tx); tl.appendChild(a);
+    });
+    tools.appendChild(tl); right.appendChild(tools);
+
+    // A tip (changes every day)
+    const tips = t('ov_tips').split('|');
+    const tip = h('section', 'ov-card ov-tip');
+    tip.append(h('div', 'ov-tip-k', '💡 ' + t('ov_tip')), h('p', '', tips[Math.floor(Date.now() / 86400000) % tips.length]));
+    right.appendChild(tip);
+  }
+
+  // ---------- Projects ----------
+  async function projectsPage() {
+    const pane = homeShell('#/projects', homeCrumbs());
+    const main = h('main', 'dash');
+    pane.appendChild(main);
+    const head = h('div', 'dash-head');
+    head.append(h('h1', '', t('my_projects')));
+    const actions = h('div', 'dash-actions');
+    const q = h('input', 'pj-q'); q.type = 'search'; q.placeholder = t('pj_search');
+    const sort = h('select', 'pj-sort');
+    [['recent', 'pj_sort_recent'], ['title', 'pj_sort_title'], ['pages', 'pj_sort_pages']].forEach(([v, k]) => { const o = h('option', '', t(k)); o.value = v; sort.appendChild(o); });
+    try { sort.value = localStorage.getItem('draaiboek_pj_sort') || 'recent'; } catch (e) { /* storage off */ }
+    const nb = h('button', 'btn', '+ ' + t('new_project')); nb.onclick = newProject;
+    actions.append(q, sort, nb); head.appendChild(actions);
+    main.appendChild(head);
+    trialNote(main);
     const grid = h('div', 'grid');
     main.appendChild(grid);
-    view.appendChild(main);
     grid.appendChild(h('p', 'muted', t('loading')));
     let projects;
     try { projects = await Store.projects(); } catch (e) { grid.innerHTML = ''; grid.appendChild(h('p', 'error', errText(e))); return; }
-    grid.innerHTML = '';
     if (!projects.length) {
       const empty = h('div', 'empty');
       empty.innerHTML = '<div class="clap">🎬</div>';
       empty.append(h('h2', '', t('no_projects_title')), h('p', 'muted', t('no_projects_body')));
       const b = h('button', 'btn', '+ ' + t('new_project')); b.onclick = newProject; empty.appendChild(b);
-      grid.replaceWith(empty);
+      grid.replaceWith(empty); q.hidden = true; sort.hidden = true;
       return;
     }
-    projects.forEach((p) => {
-      const card = h('a', 'card'); card.href = `#/p/${p.id}/script`;
-      card.append(h('div', 'card-kind', t('kind_' + p.kind)), h('h3', '', p.title));
-      if (p.role && p.role !== 'owner') card.append(h('div', 'card-shared', `${t('shared_by', { n: p.owner_name || '?' })} · ${t(p.role === 'viewer' ? 'role_viewer' : 'role_editor')}`));
-      if (p.logline) card.append(h('p', 'card-log', p.logline));
-      const meta = [];
-      if (p.pages) meta.push(p.pages === 1 ? t('page1') : t('pages', { n: Fountain.fmtPages(p.pages) }));
-      if (p.scenes) meta.push(p.scenes === 1 ? t('scene1') : t('scenes', { n: p.scenes }));
-      meta.push(t('updated', { d: I18N.fmtDate(p.updated_at) }));
-      card.append(h('div', 'card-meta', meta.join(' · ')));
-      const more = h('div', 'card-more');
-      const edit = h('button', 'icon', '✎'); edit.title = t('rename');
-      edit.onclick = (e) => { e.preventDefault(); const { f, read } = projectForm(p); dialog(t('rename'), f, t('save'), async () => { await Store.updateProject(p.id, read()); dashboard(); }); };
-      const del = h('button', 'icon', '🗑'); del.title = t('delete');
-      del.onclick = (e) => { e.preventDefault(); dialog(t('delete'), h('p', '', t('confirm_delete', { t: p.title })), t('delete'), async () => { await Store.deleteProject(p.id); dashboard(); }, true); };
-      if (p.role === 'owner' || !p.role) more.append(edit, del); else if (p.role === 'editor') more.append(edit);
-      card.appendChild(more);
-      grid.appendChild(card);
-    });
+    const draw = () => {
+      grid.innerHTML = '';
+      const term = q.value.trim().toLowerCase();
+      const list = projects.filter((p) => !term || `${p.title} ${p.logline || ''} ${t('kind_' + p.kind)}`.toLowerCase().includes(term));
+      list.sort(sort.value === 'title' ? (a, b) => a.title.localeCompare(b.title) : sort.value === 'pages' ? (a, b) => (b.pages || 0) - (a.pages || 0) : (a, b) => (b.updated_at || 0) - (a.updated_at || 0));
+      list.forEach((p) => grid.appendChild(projectCard(p, projectsPage)));
+      if (!term) { const add = h('button', 'card card-add'); add.type = 'button'; add.append(h('span', 'ca-plus', '+'), h('span', '', t('new_project'))); add.onclick = newProject; grid.appendChild(add); }
+      else if (!list.length) grid.appendChild(h('p', 'muted', t('pj_none')));
+    };
+    q.oninput = draw;
+    sort.onchange = () => { try { localStorage.setItem('draaiboek_pj_sort', sort.value); } catch (e) { /* storage off */ } draw(); };
+    draw();
+  }
+
+  function soonHome(key) {
+    const pane = homeShell('#/soon/' + key, homeCrumbs());
+    const box = h('div', 'soon');
+    box.append(h('div', 'soon-tag', t('soon')), h('h1', '', t('home_' + key)), h('p', '', t('home_' + key + '_soon')), h('p', 'muted small', t('soon_footer')));
+    pane.appendChild(box);
   }
 
   // ---------- Project workspace ----------
@@ -343,7 +569,7 @@
     try { project = await Store.project(id); } catch (e) { location.hash = '#/'; return; }
     currentProject = project;
     view.innerHTML = '';
-    view.appendChild(topbar([{ text: t('all_projects'), href: '#/' }, { text: project.title }]));
+    view.appendChild(topbar([{ text: t('all_projects'), href: '#/projects' }, { text: project.title }]));
     if (!user.local) {
       const sh = h('button', 'btn ghost small share-btn', project.role === 'owner' ? '👥 ' + t('share') : `👥 ${t(project.role === 'viewer' ? 'role_viewer' : 'role_editor')}`);
       sh.onclick = () => shareDialog(project);
@@ -382,12 +608,12 @@
   }
 
   function planner(sharedOwner) {
-    App.readOnly = false;
-    view.innerHTML = '';
-    view.appendChild(topbar([{ text: t('all_projects'), href: '#/' }, { text: sharedOwner ? t('team_schedules') : t('nav_bookings') }]));
-    const pane = h('main', 'pane solo');
-    view.appendChild(pane);
+    const pane = homeShell(sharedOwner ? `#/planner/shared/${sharedOwner}` : '#/planner', homeCrumbs());
     current = Planner.mount(pane, sharedOwner ? { shared: sharedOwner } : {});
+  }
+  function gearPage() {
+    const pane = homeShell('#/gear', homeCrumbs());
+    current = Gear.mount(pane);
   }
 
   // ---------- Module menu collapse (all project pages) ----------
@@ -408,7 +634,14 @@
   // ---------- Router ----------
   async function route(keep) {
     if (current) {
-      if (keep && current.relabel && (/#\/p\/\d+\/[a-z]+/.test(location.hash) || location.hash.startsWith('#/planner'))) { // language switch: keep the module open, just relabel
+      if (keep && current.relabel && document.querySelector('.ws.home')) { // language switch on a home tool: relabel the menu, keep the tool open
+        document.querySelectorAll('.topbar').forEach((b) => b.replaceWith(topbarFor()));
+        I18N.apply(document.querySelector('.ws.home .rail'));
+        const rt = document.querySelector('.rail-toggle'); if (rt) { const min = document.querySelector('.ws').classList.contains('rail-min'); rt.textContent = min ? '»' : '« ' + t('rail_hide'); rt.title = (min ? t('rail_show') : t('rail_hide')) + ` (${Hotkeys.label('rail')})`; }
+        current.relabel();
+        return;
+      }
+      if (keep && current.relabel && /#\/p\/\d+\/[a-z]+/.test(location.hash)) { // language switch: keep the module open, just relabel
         const shareBtn = document.querySelector('.share-btn');
         document.querySelectorAll('.topbar').forEach((b) => b.replaceWith(topbarFor()));
         if (shareBtn) { shareBtn.textContent = shareBtn.textContent.startsWith('👥 ') && currentProject ? (currentProject.role === 'owner' ? '👥 ' + t('share') : '👥 ' + t(currentProject.role === 'viewer' ? 'role_viewer' : 'role_editor')) : shareBtn.textContent; document.querySelector('.top-right').prepend(shareBtn); }
@@ -429,25 +662,25 @@
     const m = location.hash.match(/^#\/p\/(\d+)\/([a-z]+)/);
     if (m) return workspace(Number(m[1]), m[2]);
     if (location.hash === '#/planner') return planner();
+    if (location.hash === '#/projects') return projectsPage();
+    if (location.hash === '#/gear') return gearPage();
     if (location.hash === '#/admin') return user.admin ? adminView() : (location.hash = '#/');
     const sp = location.hash.match(/^#\/planner\/shared\/(\d+)$/);
     if (sp) return planner(Number(sp[1]));
-    return dashboard();
+    const so = location.hash.match(/^#\/soon\/(addressbook|locations)$/);
+    if (so) return soonHome(so[1]);
+    return overview();
   }
   function adminView() {
-    view.innerHTML = '';
-    view.appendChild(topbar([{ text: t('all_projects'), href: '#/' }, { text: t('ad_title') }]));
-    const pane = h('main', 'pane solo');
-    view.appendChild(pane);
+    const pane = homeShell('#/admin', homeCrumbs());
     current = Admin.mount(pane);
   }
   let lastProjectTitle = '';
   function topbarFor() {
-    if (location.hash === '#/planner') return topbar([{ text: t('all_projects'), href: '#/' }, { text: t('nav_bookings') }]);
-    if (location.hash.startsWith('#/planner/shared')) return topbar([{ text: t('all_projects'), href: '#/' }, { text: t('team_schedules') }]);
+    if (isHome(location.hash)) return topbar(homeCrumbs());
     const here = document.querySelector('.crumbs .here');
     lastProjectTitle = here ? here.textContent : lastProjectTitle;
-    return topbar([{ text: t('all_projects'), href: '#/' }, { text: lastProjectTitle }]);
+    return topbar([{ text: t('all_projects'), href: '#/projects' }, { text: lastProjectTitle }]);
   }
 
   window.addEventListener('hashchange', () => route());
