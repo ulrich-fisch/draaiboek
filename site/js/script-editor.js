@@ -755,47 +755,75 @@
       b.addEventListener('click', onClick);
       return b;
     }
-    const section = (key) => { const sc = h('div', 'st-sec'); sc.appendChild(h('div', 'st-h', t(key))); tools.appendChild(sc); return sc; };
+    // Collapsible sections (open/closed remembered in this browser)
+    const secState = pref('sections', {});
+    const section = (key, icon) => {
+      const sc = h('div', 'st-sec' + (secState[key] ? ' shut' : ''));
+      const hd = h('button', 'st-h'); hd.type = 'button';
+      hd.append(h('span', 'st-hi', icon), h('span', 'st-ht', t(key)), h('span', 'st-chev', '▾'));
+      hd.addEventListener('mousedown', (e) => e.preventDefault());
+      hd.onclick = () => { sc.classList.toggle('shut'); secState[key] = sc.classList.contains('shut'); setPref('sections', secState); };
+      const body = h('div', 'st-body');
+      sc.append(hd, body); tools.appendChild(sc);
+      return body;
+    };
+    // A row with a label, an on/off switch and its shortcut
+    function switchRow(label, keys, onClick, cls) {
+      const b = toolBtn(label, '', onClick, 'st-switchrow ' + cls);
+      const right = h('span', 'st-sr'); if (keys) right.appendChild(kbd(keys)); right.appendChild(h('span', 'st-switch', ''));
+      b.appendChild(right);
+      return b;
+    }
     function drawTools() {
       tools.innerHTML = '';
+      const head = h('div', 'st-top');
+      head.append(h('b', '', '🛠 ' + t('wt_tools')));
+      const keysBtn = h('button', 'icon st-topbtn', '⌨'); keysBtn.type = 'button'; keysBtn.title = `${t('wt_shortcuts')} (${K('Ctrl+/')})`; keysBtn.onclick = shortcutsDialog;
+      const hide = h('button', 'icon st-topbtn', '✕'); hide.type = 'button'; hide.title = `${t('wt_hide')} (${K('Alt+\\')})`; hide.onclick = () => toggleTools(false);
+      head.append(keysBtn, hide);
+      tools.appendChild(head);
       if (!readOnly) {
-        const ty = section('wt_type');
-        const grid = h('div', 'st-types');
-        ORDER.forEach((k, i) => { const b = toolBtn(t('el_' + k), 'Alt+' + (i + 1), () => applyType(k), 'st-type'); b.dataset.k = k; grid.appendChild(b); });
-        ty.append(grid, h('p', 'st-hint', t('wt_type_hint')));
-        const ed = section('wt_edit');
-        const row = h('div', 'st-row');
+        const ty = section('wt_type', '¶');
+        const list = h('div', 'st-types');
+        ORDER.forEach((k, i) => { const b = toolBtn(t('el_' + k), 'Alt+' + (i + 1), () => applyType(k), 'st-type'); b.dataset.k = k; list.appendChild(b); });
+        ty.append(list, h('p', 'st-hint', t('wt_type_hint')));
+        const ed = section('wt_edit', '↶');
+        const row = h('div', 'st-pair');
         row.append(toolBtn('↶ ' + t('wt_undo'), 'Ctrl+Z', doUndo, 'st-undo'), toolBtn('↷ ' + t('wt_redo'), MAC ? 'Ctrl+Shift+Z' : 'Ctrl+Y', doRedo, 'st-redo'));
         ed.appendChild(row);
       }
-      const fs = section('wt_find_sec');
-      fs.appendChild(toolBtn('🔍 ' + t('wt_find'), 'Ctrl+F', () => openFind(false)));
-      if (!readOnly) fs.appendChild(toolBtn('⇄ ' + t('wt_replace'), 'Ctrl+H', () => openFind(true)));
-      fs.appendChild(toolBtn('↧ ' + t('wt_goto'), 'Ctrl+G', gotoScene));
+      const fs = section('wt_find_sec', '⌕');
+      const fake = toolBtn(t('wt_find_ph'), 'Ctrl+F', () => openFind(false), 'st-fakesearch');
+      fs.appendChild(fake);
       findBox = h('div', 'st-find'); findBox.hidden = true; fs.appendChild(findBox); buildFind();
-      const vw = section('wt_view');
+      const fr = h('div', 'st-pair');
+      if (!readOnly) fr.appendChild(toolBtn(t('wt_replace_short'), 'Ctrl+H', () => openFind(true)));
+      fr.appendChild(toolBtn(t('wt_goto_short'), 'Ctrl+G', gotoScene));
+      fs.appendChild(fr);
+      const vw = section('wt_view', '◎');
       const z = h('div', 'st-zoom');
-      z.append(toolBtn('−', 'Alt+-', () => zoomStep(-1), 'st-z'), h('span', 'st-zoom-val', Math.round(currentZoom * 100) + '%'), toolBtn('+', 'Alt+=', () => zoomStep(1), 'st-z'));
-      vw.append(z, toolBtn('↔ ' + t('wt_fit'), 'Alt+0', () => setZoom('fit'), 'st-fit'), toolBtn('◱ ' + t('wt_focus'), 'Ctrl+Shift+F', toggleFocus, 'st-focus'), toolBtn('⌨ ' + t('wt_typewriter'), 'Alt+Y', toggleTypewriter, 'st-tw'));
-      const rv = section('wt_rev');
-      const line = h('div', 'st-rev'); line.append(h('i', 'st-sw'), h('div', 'st-rev-t'));
-      line.lastChild.append(h('b', 'st-rev-l'), h('small', 'st-rev-n'));
-      rv.appendChild(line);
-      rv.appendChild(toolBtn('👁 ' + t('wt_marks'), 'Alt+M', toggleMarks, 'st-marks'));
-      const nav = h('div', 'st-row'); nav.append(toolBtn('↑ ' + t('wt_prev_change'), 'Alt+↑', () => jumpChange(-1), 'st-chg'), toolBtn('↓ ' + t('wt_next_change'), 'Alt+↓', () => jumpChange(1), 'st-chg'));
+      const zl = h('span', 'st-zlabel', t('wt_zoom'));
+      const seg = h('div', 'st-seg');
+      const zb = (txt, keys, fn, cls) => { const b = h('button', cls || '', txt); b.type = 'button'; b.title = keys ? `${txt === '−' ? t('wt_zoom_out') : txt === '+' ? t('wt_zoom_in') : t('wt_fit')} (${K(keys)})` : ''; b.addEventListener('mousedown', (e) => e.preventDefault()); b.onclick = fn; return b; };
+      seg.append(zb('−', 'Alt+-', () => zoomStep(-1)), h('span', 'st-zoom-val', Math.round(currentZoom * 100) + '%'), zb('+', 'Alt+=', () => zoomStep(1)), zb(t('wt_fit_short'), 'Alt+0', () => setZoom('fit'), 'st-fit'));
+      z.append(zl, seg);
+      vw.append(z, switchRow(t('wt_focus'), 'Ctrl+Shift+F', toggleFocus, 'st-focus'), switchRow(t('wt_typewriter'), 'Alt+Y', toggleTypewriter, 'st-tw'));
+      const rv = section('wt_rev', '★');
+      const card = h('div', 'st-rev'); card.append(h('i', 'st-sw'), h('div', 'st-rev-t'));
+      card.lastChild.append(h('b', 'st-rev-l'), h('small', 'st-rev-n'));
+      rv.appendChild(card);
+      rv.appendChild(switchRow(t('wt_marks'), 'Alt+M', toggleMarks, 'st-marks'));
+      const nav = h('div', 'st-pair'); nav.append(toolBtn('↑ ' + t('wt_prev_change'), 'Alt+↑', () => jumpChange(-1), 'st-chg'), toolBtn('↓ ' + t('wt_next_change'), 'Alt+↓', () => jumpChange(1), 'st-chg'));
       rv.appendChild(nav);
-      if (!readOnly) rv.appendChild(toolBtn('★ ' + t('rev_start'), 'Alt+R', startRevision, 'st-revstart'));
+      if (!readOnly) rv.appendChild(toolBtn(t('rev_start'), 'Alt+R', startRevision, 'st-revstart'));
       if (!readOnly) {
-        const ss = section('wt_session');
+        const ss = section('wt_session', '✎');
         ss.appendChild(h('div', 'st-stats'));
         const gl = h('label', 'st-goal'); const gi = h('input'); gi.type = 'number'; gi.min = 0; gi.step = 50; gi.placeholder = '500'; gi.value = pref('goal', '') || '';
         gi.oninput = () => { setPref('goal', Number(gi.value) || ''); updateTools(); };
         gl.append(h('span', '', t('wt_goal')), gi); ss.append(gl, h('div', 'st-bar', ''));
         ss.lastChild.appendChild(h('i'));
       }
-      const foot = h('div', 'st-foot');
-      foot.append(toolBtn('⌨ ' + t('wt_shortcuts'), 'Ctrl+/', shortcutsDialog), toolBtn('✕ ' + t('wt_hide'), 'Alt+\\', () => toggleTools(false)));
-      tools.appendChild(foot);
       updateTools();
     }
     function updateTools() {
@@ -817,7 +845,7 @@
       tools.querySelectorAll('.st-chg').forEach((b) => { b.disabled = !n; });
       const stats = tools.querySelector('.st-stats');
       if (stats && lastStats) {
-        const delta = lastStats.words - (sessionStart || 0);
+        const delta = lastStats.words - (sessionStart === null ? lastStats.words : sessionStart);
         stats.innerHTML = '';
         [[t('wt_s_words'), (delta > 0 ? '+' : '') + delta.toLocaleString()], [t('wt_s_pages'), Fountain.fmtPages ? Fountain.fmtPages(lastPages) : String(lastPages)], [t('wt_s_time'), t('wt_s_min', { n: Math.max(1, Math.round(lastPages)) })]]
           .forEach(([a, b]) => { const d = h('div'); d.append(h('span', '', a), h('b', '', b)); stats.appendChild(d); });
@@ -905,14 +933,14 @@
     }
     function openFind(withReplace) {
       if (tools.hidden) toggleTools(true);
-      findBox.hidden = false;
+      findBox.hidden = false; tools.querySelector('.st-fakesearch').hidden = true;
       repInput.hidden = readOnly || !withReplace; findBox.querySelector('.st-reps').hidden = readOnly || !withReplace;
       const sel = String(getSelection()).trim();
       if (sel && sel.length < 60 && !sel.includes('\n') && document.activeElement === paper) { qInput.value = sel; findState.q = sel; }
       qInput.focus(); qInput.select();
       runFind(false);
     }
-    function closeFind() { findBox.hidden = true; clearFindPaint(); findState.matches = []; findState.cur = -1; paper.focus(); if (lastCaret) setCaret(lastCaret.i, lastCaret.o); }
+    function closeFind() { findBox.hidden = true; tools.querySelector('.st-fakesearch').hidden = false; clearFindPaint(); findState.matches = []; findState.cur = -1; paper.focus(); if (lastCaret) setCaret(lastCaret.i, lastCaret.o); }
     function findMatches() {
       if (!readOnly) syncAll();
       const q = findState.q, out = [];
@@ -1078,6 +1106,7 @@
       }
       if (!r && !backup) { setStatus('err_network', 'bad'); }
       renderAll();
+      sessionStart = null; // count "words this session" from the loaded script, not from the empty page
       if (dirty) { setStatus('unsaved', 'warn'); save(); } else setStatus(Store.mode === 'local' ? 'saved_local' : 'saved', 'ok');
       if (readOnly) { paper.contentEditable = 'false'; root.querySelector('.se').classList.add('readonly'); }
       else { paper.focus(); setCaret(doc.elements.length - 1, doc.elements[doc.elements.length - 1].x.length); }

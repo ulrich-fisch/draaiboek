@@ -59,6 +59,8 @@
       mod_bookings: 'Crew planner', nav_bookings: 'Crew planner',
       soon_bookings: 'One calendar for all your projects, like Float: see who is booked where and when, spot clashes and open days, and book cast, crew and gear across productions. Perfect for a production house juggling several jobs at once.',
       // Script editor
+      rail_hide: 'Collapse', rail_show: 'Expand menu',
+      wt_replace_short: 'Replace', wt_goto_short: 'Go to scene', wt_zoom: 'Zoom', wt_fit_short: 'Fit',
       wt_tools: 'Tools', wt_type: 'Line type', wt_type_hint: 'Enter starts the next logical line; Tab switches the type.', wt_edit: 'Edit', wt_undo: 'Undo', wt_redo: 'Redo',
       wt_find_sec: 'Find', wt_find: 'Find', wt_replace: 'Find & replace', wt_goto: 'Go to scene', wt_go: 'Go', wt_goto_label: 'Scene number (1–{n})',
       wt_find_ph: 'Find…', wt_replace_ph: 'Replace with…', wt_case: 'Match case', wt_replace_one: 'Replace', wt_replace_all: 'Replace all', wt_count: '{c} of {n}', wt_no_match: 'No matches', wt_replaced: '{n} replaced.', wt_replaced1: '1 replaced.',
@@ -290,6 +292,8 @@
       soon_footer: 'Hierdie departement is nog in voorproduksie.',
       mod_bookings: 'Spanbeplanner', nav_bookings: 'Spanbeplanner',
       soon_bookings: 'Een kalender vir al jou projekte, soos Float: sien wie waar en wanneer bespreek is, vang botsings en oop dae raak, en bespreek spelers, span en toerusting oor produksies heen. Ideaal vir ’n produksiehuis met verskeie projekte tegelyk.',
+      rail_hide: 'Vou in', rail_show: 'Vou kieslys oop',
+      wt_replace_short: 'Vervang', wt_goto_short: 'Gaan na toneel', wt_zoom: 'Zoem', wt_fit_short: 'Pas',
       wt_tools: 'Gereedskap', wt_type: 'Reëlsoort', wt_type_hint: 'Enter begin die volgende logiese reël; Tab verander die soort.', wt_edit: 'Wysig', wt_undo: 'Ontdoen', wt_redo: 'Herdoen',
       wt_find_sec: 'Soek', wt_find: 'Soek', wt_replace: 'Soek & vervang', wt_goto: 'Gaan na toneel', wt_go: 'Gaan', wt_goto_label: 'Toneelnommer (1–{n})',
       wt_find_ph: 'Soek…', wt_replace_ph: 'Vervang met…', wt_case: 'Hoofletters tel', wt_replace_one: 'Vervang', wt_replace_all: 'Vervang alles', wt_count: '{c} van {n}', wt_no_match: 'Niks gevind nie', wt_replaced: '{n} vervang.', wt_replaced1: '1 vervang.',
