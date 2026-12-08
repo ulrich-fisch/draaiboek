@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Draaiboek: my schedule</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0b1020">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body class="ms-page">
+  <main class="ms-wrap">
+    <div class="ms-top"><a class="brand" href="./"><img src="favicon.svg" alt="" width="26" height="26"><span>Draaiboek</span></a><div class="lang" id="lang"></div></div>
+    <div id="box"><p class="muted">…</p></div>
+  </main>
+  <script src="js/i18n.js"></script>
+  <script src="js/mysched.js"></script>
+  <script>
+    // Public "my schedule" page: the private link (?t=...) is the key, same as the calendar link
+    (function () {
+      const token = (new URLSearchParams(location.search).get('t') || '').replace(/[^a-f0-9]/g, '');
+      const box = document.getElementById('box');
+      const ics = location.origin + '/api/cal/' + token + '.ics';
+      let data = null;
+      const draw = () => {
+        if (data) MySchedule.render(box, data, { icsUrl: ics });
+        else { box.innerHTML = ''; const p = document.createElement('p'); p.className = 'muted'; p.textContent = I18N.t('ms_gone'); box.appendChild(p); }
+        const sw = document.getElementById('lang'); sw.innerHTML = '';
+        ['en', 'af'].forEach((l) => { const b = document.createElement('button'); b.textContent = l.toUpperCase(); if (l === I18N.lang) b.className = 'on'; b.onclick = () => { I18N.setLang(l); draw(); }; sw.appendChild(b); });
+      };
+      (async () => {
+        try { const r = await fetch('/api/cal/' + token + '.json'); data = r.ok ? await r.json() : null; } catch (e) { data = null; }
+        draw();
+      })();
+    })();
+  </script>
+</body>
+</html>

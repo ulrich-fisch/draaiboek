@@ -246,6 +246,9 @@ t('calendar feed served as .ics', r.status === 200 && r.headers.get('Content-Typ
 t('calendar: confirmed answer shows as confirmed', /SUMMARY:Pa Vir Kersfees · Editing\\, colour/.test(ics) && ics.includes('DTSTART;VALUE=DATE:20270105') && ics.includes('DTEND;VALUE=DATE:20270107'));
 t('calendar: pencilled booking marked, declined left out', ics.includes('SUMMARY:(Pencil) Corporate') && ics.includes('STATUS:TENTATIVE') && !ics.includes('Dropped'));
 t('calendar: unknown link 404', (await call('/api/cal/' + 'b'.repeat(32) + '.ics')).status === 404);
+r = await call('/api/cal/' + calTok + '.json');
+{ const js = await r.json(); t('my schedule json: own upcoming bookings only', r.status === 200 && typeof js.name === 'string' && Array.isArray(js.bars) && js.bars.length === 2 && js.bars[0].status === 'confirmed' && js.bars[1].status === 'pencil' && js.name === 'Lerato M' && js.owner); }
+t('my schedule json: unknown link 404', (await call('/api/cal/' + 'b'.repeat(32) + '.json')).status === 404);
 let shp = await (await call('/api/planner/shared', {}, FR)).json();
 // Trial users can share (Pro features) but can't go past 3 projects
 r = await post('/api/register', { email: 'trial@x.co', name: 'Trial', password: 'password-t' }); const TR = ck(r);

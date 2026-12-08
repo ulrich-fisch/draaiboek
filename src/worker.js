@@ -427,13 +427,21 @@ async function api(request, env, url) {
   }
 
   // ---- Private calendar feed for one team member (public: the secret link is the key) ----
-  const calm = path.match(/^\/api\/cal\/([a-f0-9]{32})\.ics$/);
+  const calm = path.match(/^\/api\/cal\/([a-f0-9]{32})\.(ics|json)$/);
   if (calm && !post) {
     const f = await db.prepare('SELECT c.person_key, c.owner_id, us.name, us.email, us.plan, us.trial_ends FROM cal_feeds c JOIN users us ON us.id = c.owner_id WHERE c.token = ?').bind(calm[1]).first();
     if (!f || !proFeatures(f, env)) return new Response('Not found', { status: 404 });
     const row = await db.prepare("SELECT data FROM user_docs WHERE user_id = ? AND kind = 'planner'").bind(f.owner_id).first();
     const snap = overlayStatuses(row ? JSON.parse(row.data).snapshot : null, await requestStatuses(db, f.owner_id));
     const person = snap && Array.isArray(snap.rows) ? snap.rows.find((r) => r.key === f.person_key) : null;
+    if (calm[2] === 'json') { // "My schedule" page for crew on their phone: their upcoming bookings only
+      const today = new Date(Date.now() + 2 * 3600000).toISOString().slice(0, 10); // South African date
+      const bars = person ? (person.bars || []).filter((b) => b.end >= today && b.status !== 'declined').sort((a, b) => String(a.start).localeCompare(String(b.start)))
+        .map((b) => ({ ref: b.ref, start: b.start, end: b.end, label: b.label || '', sub: b.sub || '', hours: b.partial ? b.hours : null, status: b.status || 'confirmed', color: b.color || '' })) : [];
+      const mine = new Set(bars.map((b) => b.label));
+      const deadlines = ((snap && snap.deadlines) || []).filter((d) => d.date >= today && mine.has(d.target)).map((d) => ({ date: d.date, kind: d.kind, label: d.label || '', target: d.target }));
+      return json({ name: person ? person.name : '', owner: f.name || f.email, bars, deadlines, updated: snap ? snap.at || null : null });
+    }
     return new Response(buildIcs(f.name || f.email, person), { headers: { 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Disposition': 'inline; filename="draaiboek.ics"' } });
   }
 

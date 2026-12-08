@@ -78,6 +78,12 @@
 - [x] South African public holidays shaded (and not billed); working days per team member
 - [x] Delivery / client review deadlines as flags on the timeline
 
+## Crew planner: who's free, my schedule, reports, repeat (DONE)
+- [x] "Who's free?" search by role/skill and dates
+- [x] My schedule: phone page per team member (private link) + default view for shared team members
+- [x] Reports: costs, hours per person, hours per job; PDF and Excel
+- [x] Repeat bookings (every 1/2/4 weeks) and copy a week
+
 ## Later
 - Link with Stroom / Stream (Cinema Club creators)
 - Changes from Ulrich after testing
