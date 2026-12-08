@@ -24,7 +24,9 @@
       seen.add(el.id);
     });
     if (changed) { try { await Store.saveDoc(projectId, 'script', doc, r.version || 0); } catch (e) { /* the editor will add ids next time */ } }
-    return Fountain.scenes(doc);
+    const list = Fountain.scenes(doc);
+    list.revision = doc.revision && Array.isArray(doc.revision.base) ? doc.revision : null; // the script's current revision (base = line fingerprints when it started)
+    return list;
   }
 
   // Loads one module document and saves it a moment after each change.
@@ -137,5 +139,9 @@
   const money = (n) => { const v = Math.round(Number(n) || 0); return (v < 0 ? '-R ' : 'R ') + Math.abs(v).toLocaleString('en-ZA').replace(/[,\u00a0]/g, ' '); };
   const errText = (e) => { const k = 'err_' + ((e && e.code) || 'generic'); const x = t(k); return x === k ? t('err_generic') : x; };
 
-  window.Production = { toast, money, errText, loadPlanContext, stripClass, addDays, fmtDay, CATEGORIES, COLOR, newId, loadScenes, docSaver, printNode, shrinkImage, sceneLabel, pagesLabel, dayNight, h };
+  // Fingerprint of one script line, the same one the script editor uses for revision marks
+  const fnv = (str) => { let x = 0x811c9dc5; for (let i = 0; i < str.length; i++) { x ^= str.charCodeAt(i); x = Math.imul(x, 0x01000193); } return (x >>> 0).toString(36); };
+  const elHash = (el) => fnv(el.t + '|' + el.x);
+  const REV_HEX = ['#ffffff', '#bfdbfe', '#fbcfe8', '#fef08a', '#bbf7d0', '#fcd34d', '#f5deb3', '#fdba74', '#fca5a5'];
+  window.Production = { elHash, REV_HEX, toast, money, errText, loadPlanContext, stripClass, addDays, fmtDay, CATEGORIES, COLOR, newId, loadScenes, docSaver, printNode, shrinkImage, sceneLabel, pagesLabel, dayNight, h };
 })();

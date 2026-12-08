@@ -1,5 +1,8 @@
 // Draaiboek: script breakdown. Tag cast, props, wardrobe, locations ... per scene, straight from the script text.
-// Data (doc kind 'breakdown'): { scenes: { <sceneId>: { synopsis, tags: { <category>: [names] } } } }
+// Data (doc kind 'breakdown'): { scenes: { <sceneId>: { synopsis, tags: { <category>: [names] }, keep: ['cat|name'], heading } } }
+// Revisions: tags stay with their scene (scene ids are permanent). A tag whose words are no longer in the scene is flagged
+// until it is removed or kept ('keep'); scenes changed in the script's current revision get a "revised" badge; breakdowns of
+// scenes that were deleted from the script are listed as "omitted" so nothing disappears without the user deciding.
 (function () {
   const t = (k, v) => I18N.t(k, v);
   const { h, CATEGORIES, COLOR } = Production;
@@ -12,6 +15,7 @@
         <div class="se-toolbar">
           <div class="seg"><button data-tab="scenes" class="on" data-i18n="bd_scenes"></button><button data-tab="elements" data-i18n="bd_elements"></button></div>
           <button class="btn ghost bd-print" data-i18n="print"></button>
+          <button class="btn ghost small bd-revf" hidden></button>
           <div class="se-status"></div>
         </div>
         <div class="pm-body"></div>
@@ -20,11 +24,23 @@
     I18N.apply(pane);
     const body = pane.querySelector('.pm-body'), menu = pane.querySelector('.tag-menu');
     const saver = Production.docSaver(projectId, 'breakdown', pane.querySelector('.se-status'), () => draw());
-    let scenes = [], cur = 0, tab = 'scenes';
+    let scenes = [], cur = 0, tab = 'scenes', revision = null, onlyRevised = false, omittedOpen = null;
+    const ro = () => !!(window.App && App.readOnly);
+    const textOf = (sc) => [sc.heading, ...sc.els.map((el) => el.x)].join('\n');
+    const inText = (sc, name) => new RegExp('(?<![\\p{L}\\p{N}])' + reEsc(name) + '(?![\\p{L}\\p{N}])', 'iu').test(textOf(sc));
+    // Changed since the script's current revision started?
+    const revised = (sc) => !!revision && [sc.headEl, ...sc.els].some((el) => el && String(el.x || '').trim() && !revision.base.has(Production.elHash(el)));
+    const kept = (sc) => new Set((saver.data.scenes[sc.id] || {}).keep || []);
+    // Tags whose words are no longer in the scene text (and that the user hasn't chosen to keep)
+    const goneTags = (sc) => { const k = kept(sc), tg = tagsOf(sc), out = []; CATEGORIES.forEach(([c]) => tg[c].forEach((n) => { if (!k.has(c + '|' + n.toLowerCase()) && !inText(sc, n)) out.push([c, n]); })); return out; };
+    const isEmpty = (sc) => { const e = saver.data.scenes[sc.id]; return !e || (!(e.synopsis || '').trim() && !Object.values(e.tags || {}).some((l) => l.length)); };
+    const omitted = () => { const ids = new Set(scenes.map((sc) => sc.id)); return Object.entries(saver.data.scenes || {}).filter(([id, e]) => !ids.has(id) && e && ((e.synopsis || '').trim() || Object.values(e.tags || {}).some((l) => l && l.length))); };
+    const visible = () => scenes.map((sc, i) => [sc, i]).filter(([sc]) => !onlyRevised || revised(sc));
 
     const entry = (id) => {
       const d = saver.data.scenes;
       if (!d[id]) d[id] = { synopsis: '', tags: {} };
+      const sc = scenes.find((x) => x.id === id); if (sc && d[id].heading !== sc.heading) d[id].heading = sc.heading;
       if (!d[id].tags) d[id].tags = {};
       return d[id];
     };
@@ -42,11 +58,19 @@
       const list = e.tags[cat] || (e.tags[cat] = []);
       if (cat === 'cast' && sc.chars.includes(name)) return;
       if (!list.some((x) => x.toLowerCase() === name.toLowerCase())) list.push(name);
+      // Typed in by hand and not in the text (e.g. "blood rig"): don't warn about it later
+      if (!inText(sc, name)) { e.keep = e.keep || []; if (!e.keep.includes(cat + '|' + name.toLowerCase())) e.keep.push(cat + '|' + name.toLowerCase()); }
       saver.changed(); draw();
     }
     function removeTag(sc, cat, name) {
       const e = entry(sc.id);
       e.tags[cat] = (e.tags[cat] || []).filter((x) => x !== name);
+      if (e.keep) e.keep = e.keep.filter((k) => k !== cat + '|' + name.toLowerCase());
+      saver.changed(); draw();
+    }
+    function keepTag(sc, cat, name) {
+      const e = entry(sc.id); e.keep = e.keep || [];
+      if (!e.keep.includes(cat + '|' + name.toLowerCase())) e.keep.push(cat + '|' + name.toLowerCase());
       saver.changed(); draw();
     }
 
@@ -61,24 +85,48 @@
         const a = h('a', 'btn', t('go_to_script')); a.href = `#/p/${projectId}/script`; box.appendChild(a);
         body.appendChild(box); return;
       }
+      const rf = pane.querySelector('.bd-revf');
+      const nRev = revision ? scenes.filter(revised).length : 0;
+      rf.hidden = !revision || tab !== 'scenes';
+      rf.classList.toggle('on', onlyRevised);
+      rf.innerHTML = ''; const sw = h('i', 'bd-revdot'); sw.style.background = Production.REV_HEX[(revision ? revision.n : 0) % 9]; rf.append(sw, t('bd_only_revised', { n: nRev }));
       if (tab === 'elements') return drawElements();
       body.className = 'pm-body bd';
+      if (onlyRevised && !revised(scenes[cur])) { const v = visible(); if (v.length) cur = v[0][1]; }
+      if (omittedOpen) { const o = omitted().find(([id]) => id === omittedOpen); if (o) { body.append(sceneList(), omittedView(o), h('div')); return; } omittedOpen = null; }
       body.append(sceneList(), sceneText(scenes[cur]), sheet(scenes[cur]));
     }
 
     function sceneList() {
       const side = h('aside', 'se-side');
       const list = h('div', 'se-list');
-      scenes.forEach((sc, i) => {
-        const b = h('button', 'se-item' + (i === cur ? ' on' : ''));
+      const v = visible();
+      if (!v.length) list.appendChild(h('p', 'muted small pad', t('bd_no_revised')));
+      v.forEach(([sc, i]) => {
+        const b = h('button', 'se-item' + (i === cur && !omittedOpen ? ' on' : ''));
         const tags = tagsOf(sc);
         const n = Object.values(tags).reduce((a, l) => a + l.length, 0) + sc.chars.length;
         b.append(h('span', 'num', sc.num), h('span', 'txt', sc.heading || '—'));
         const meta = h('span', 'sc-meta', [Production.pagesLabel(sc.eighths), Production.dayNight(sc.time), n ? '● ' + n : ''].filter(Boolean).join(' · '));
+        const flags = h('span', 'bd-flags');
+        if (revised(sc)) { const r = h('i', 'bd-rev', t('bd_revised_short')); r.style.setProperty('--c', Production.REV_HEX[revision.n % 9]); r.title = t('bd_revised'); flags.appendChild(r); }
+        const g = goneTags(sc).length; if (g) { const w = h('i', 'bd-warn', '⚠ ' + g); w.title = t('bd_gone_count', { n: g }); flags.appendChild(w); }
+        if (isEmpty(sc)) { const td = h('i', 'bd-todo', t('bd_todo_short')); td.title = t('bd_todo'); flags.appendChild(td); }
+        meta.appendChild(flags);
         b.appendChild(meta);
-        b.onclick = () => { cur = i; draw(); };
+        b.onclick = () => { cur = i; omittedOpen = null; draw(); };
         list.appendChild(b);
       });
+      const om = omitted();
+      if (om.length) {
+        list.appendChild(h('div', 'bd-omh', t('bd_omitted', { n: om.length })));
+        om.forEach(([id, e]) => {
+          const b = h('button', 'se-item bd-om' + (omittedOpen === id ? ' on' : ''));
+          b.append(h('span', 'num', '✕'), h('span', 'txt', e.heading || t('bd_unknown_scene')));
+          b.onclick = () => { omittedOpen = id; draw(); };
+          list.appendChild(b);
+        });
+      }
       side.appendChild(list);
       return side;
     }
@@ -136,6 +184,9 @@
         const c = h('div'); c.append(h('span', '', k), h('b', '', v)); meta.appendChild(c);
       });
       box.append(h('h3', '', sc.place || sc.heading), meta);
+      if (revised(sc)) { const n = h('p', 'note small bd-revnote', t('bd_revised_note')); box.appendChild(n); }
+      const gone = goneTags(sc);
+      if (gone.length) box.appendChild(h('p', 'note small bd-gonenote', gone.length === 1 ? t('bd_gone_note1') : t('bd_gone_note', { n: gone.length })));
       const syn = h('textarea', 'bd-syn'); syn.rows = 2; syn.placeholder = t('synopsis_ph'); syn.value = e.synopsis || '';
       syn.oninput = () => { entry(sc.id).synopsis = syn.value.slice(0, 500); saver.changed(); };
       const l = h('label', 'bd-label', t('synopsis')); box.append(l, syn);
@@ -148,7 +199,9 @@
         const chips = h('div', 'chips');
         if (c === 'cast') sc.chars.forEach((n) => { const ch = h('span', 'chip auto', n); ch.title = t('bd_from_script'); chips.appendChild(ch); });
         tags[c].forEach((n) => {
-          const ch = h('span', 'chip', n);
+          const isGone = gone.some(([gc, gn]) => gc === c && gn === n);
+          const ch = h('span', 'chip' + (isGone ? ' gone' : ''), (isGone ? '⚠ ' : '') + n);
+          if (isGone) { ch.title = t('bd_gone'); if (!ro()) { const k = h('button', 'keep', '✓'); k.title = t('bd_keep'); k.onclick = () => keepTag(sc, c, n); ch.appendChild(k); } }
           const x = h('button', '', '×'); x.title = t('remove'); x.onclick = () => removeTag(sc, c, n);
           ch.appendChild(x); chips.appendChild(ch);
         });
@@ -160,6 +213,29 @@
       });
       box.appendChild(grid);
       return box;
+    }
+
+    // A scene that was deleted from the script but still has a breakdown
+    function omittedView([id, e]) {
+      const box = h('div', 'bd-sheet bd-omview');
+      box.append(h('h3', '', e.heading || t('bd_unknown_scene')), h('p', 'note small', t('bd_omitted_note')));
+      if ((e.synopsis || '').trim()) box.appendChild(h('p', '', e.synopsis));
+      const grid = h('div', 'bd-cats');
+      CATEGORIES.forEach(([c, col]) => {
+        const list = (e.tags || {})[c] || []; if (!list.length) return;
+        const cell = h('div', 'bd-cat'); cell.style.setProperty('--c', col);
+        cell.appendChild(h('div', 'bd-cat-name', t('cat_' + c)));
+        const chips = h('div', 'chips'); list.forEach((n) => chips.appendChild(h('span', 'chip', n))); cell.appendChild(chips);
+        grid.appendChild(cell);
+      });
+      box.appendChild(grid);
+      if (!ro()) {
+        const del = h('button', 'btn ghost small danger-text', t('bd_omitted_delete')); del.type = 'button';
+        del.onclick = () => { delete saver.data.scenes[id]; omittedOpen = null; saver.changed(); draw(); };
+        box.appendChild(del);
+      }
+      const wrap = h('div', 'bd-script'); wrap.appendChild(box);
+      return wrap;
     }
 
     // All elements across the script, per category, with the scenes they appear in
@@ -224,6 +300,7 @@
       Production.printNode(root, '@page { size: A4; margin: 14mm; }', `${project.title} - ${t('mod_breakdown')}`);
     }
     pane.querySelector('.bd-print').onclick = print;
+    pane.querySelector('.bd-revf').onclick = () => { onlyRevised = !onlyRevised; omittedOpen = null; draw(); };
     pane.querySelectorAll('.seg button').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; draw(); }; });
     const hideMenu = (e) => { if (!e.target.closest('.tag-menu') && !e.target.closest('.mini-paper')) menu.hidden = true; };
     document.addEventListener('mousedown', hideMenu);
@@ -233,6 +310,9 @@
       try {
         [scenes] = await Promise.all([Production.loadScenes(projectId), saver.load(() => ({ scenes: {} }))]);
         if (!saver.data.scenes || typeof saver.data.scenes !== 'object') saver.data.scenes = {};
+        revision = scenes.revision ? { n: Number(scenes.revision.n) || 1, base: new Set(scenes.revision.base) } : null;
+        // Remember each scene's heading with its breakdown, so a deleted scene can still be recognised later
+        if (!ro()) { let touched = false; scenes.forEach((sc) => { const e = saver.data.scenes[sc.id]; if (e && e.heading !== sc.heading) { e.heading = sc.heading; touched = true; } }); if (touched) saver.changed(); }
       } catch (e) { body.innerHTML = ''; body.appendChild(h('p', 'error pad', t('err_network'))); return; }
       draw();
     })();

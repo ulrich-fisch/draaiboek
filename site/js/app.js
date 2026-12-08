@@ -6,12 +6,12 @@
   const view = document.getElementById('view');
   const KINDS = ['feature', 'short', 'episode', 'music_video', 'commercial', 'documentary', 'other'];
   const MODULES = [
-    { group: 'group_write', items: [['script', '✎']] },
+    { group: 'group_write', items: [['script', '✎'], ['beats', '▤']] },
     { group: 'group_plan', items: [['breakdown', '◧'], ['shots', '▦'], ['storyboard', '▣']] },
     { group: 'group_shoot', items: [['schedule', '☰'], ['callsheets', '✉']] },
     { group: 'group_manage', items: [['budget', 'R'], ['contacts', '☺']] },
   ];
-  const BUILT = { script: () => ScriptEditor, breakdown: () => Breakdown, shots: () => ShotList, storyboard: () => Storyboard, schedule: () => Schedule, callsheets: () => CallSheets, budget: () => Budget, contacts: () => Contacts };
+  const BUILT = { script: () => ScriptEditor, beats: () => BeatBoard, breakdown: () => Breakdown, shots: () => ShotList, storyboard: () => Storyboard, schedule: () => Schedule, callsheets: () => CallSheets, budget: () => Budget, contacts: () => Contacts };
   let user = null;
   let currentProject = null;
   let current = null; // mounted module (has destroy/relabel)

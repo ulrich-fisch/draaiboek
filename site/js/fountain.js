@@ -137,7 +137,7 @@
         const ie = (heading.match(SCENE_RE) || [''])[0].replace(/[.\s]+$/, '');
         const tm = heading.match(TIME_RE);
         const place = heading.replace(SCENE_RE, '').replace(TIME_RE, '').replace(/^[.\s]+/, '').trim();
-        cur = { id: el.id || null, num: out.length + 1, heading, ie, place, time: tm ? tm[1].trim() : '', lines: 0, chars: [], els: [] };
+        cur = { id: el.id || null, num: out.length + 1, heading, ie, place, time: tm ? tm[1].trim() : '', lines: 0, chars: [], els: [], headEl: el };
         out.push(cur); first = true;
       }
       if (!cur) continue;
