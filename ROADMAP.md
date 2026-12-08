@@ -91,3 +91,4 @@
 ## Later
 - Link with Stroom / Stream (Cinema Club creators)
 - Changes from Ulrich after testing
+- [x] Beat board writer aids: column colours, emotional value + arc view, conflict, mood, characters, story threads, status, page estimates vs target, story dialog (logline, theme, want/need), filters
