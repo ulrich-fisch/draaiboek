@@ -5,6 +5,7 @@
   --radius: 12px; --script: 'Courier Prime', 'Courier New', Courier, monospace;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }
 body { background: var(--bg); color: var(--text); font: 14px/1.5 Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; }
 a { color: var(--accent2); text-decoration: none; }
@@ -625,3 +626,26 @@ table.bu-top { width: 100%; border-collapse: collapse; font-variant-numeric: tab
 .fl-search:focus { box-shadow: 0 0 0 3px rgba(99, 102, 241, .2); }
 .fl-hint { margin: 10px 2px 0; }
 @media (max-width: 760px) { .fl-left { width: 160px; } .fl-util { display: none; } .fl { max-height: calc(100vh - 240px); } }
+
+/* Planner jobs, team, hours, shared view */
+.fl-shared-title { font-size: 14px; }
+.fl-util.some { color: #3730a3; background: #e0e7ff; }
+.fl-bar.partial { height: 26px; opacity: .92; }
+.fl-bar.partial::after { content: ''; position: absolute; left: 0; bottom: 0; height: 3px; width: 100%; background: rgba(255, 255, 255, .55); }
+.fl-bar.ro, .fl-lane.ro { cursor: default; }
+.fl-bar.k-edit, .fl-bar.k-colour, .fl-bar.k-sound, .fl-bar.k-admin, .fl-bar.k-travel { background: color-mix(in srgb, var(--c) 85%, #fff); }
+.fl-bar.k-preprod { background: color-mix(in srgb, var(--c) 18%, #fff); color: color-mix(in srgb, var(--c) 70%, #000); border-left: 3px solid var(--c); }
+.pl-newjob { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pl-newjob[hidden] { display: none; }
+.pl-swatches { display: flex; gap: 6px; flex-wrap: wrap; }
+.pl-sw { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
+.pl-sw.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+.pl-jobact { display: flex; gap: 8px; flex-wrap: wrap; }
+.pl-team { display: flex; flex-direction: column; gap: 6px; }
+.pl-trow { display: grid; grid-template-columns: 1.2fr 1fr 1.4fr 80px 70px 28px; gap: 6px; align-items: center; }
+.pl-trow input { padding: 6px 8px; font-size: 13px; min-width: 0; }
+.pl-trow input[type=checkbox] { justify-self: center; }
+.pl-thead { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 700; }
+@media (max-width: 640px) { .pl-trow { grid-template-columns: 1fr 1fr; } .pl-thead { display: none; } }
+.shared-planners { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.trial-note a { font-weight: 600; }
