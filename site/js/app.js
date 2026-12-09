@@ -10,8 +10,9 @@
     { group: 'group_plan', items: [['breakdown', '◧'], ['shots', '▦'], ['storyboard', '▣']] },
     { group: 'group_shoot', items: [['schedule', '☰'], ['callsheets', '✉']] },
     { group: 'group_manage', items: [['budget', 'R'], ['contacts', '☺']] },
+    { group: 'group_post', items: [['post', '🎞']] },
   ];
-  const BUILT = { script: () => ScriptEditor, beats: () => BeatBoard, breakdown: () => Breakdown, shots: () => ShotList, storyboard: () => Storyboard, schedule: () => Schedule, callsheets: () => CallSheets, budget: () => Budget, contacts: () => Contacts };
+  const BUILT = { script: () => ScriptEditor, beats: () => BeatBoard, breakdown: () => Breakdown, shots: () => ShotList, storyboard: () => Storyboard, schedule: () => Schedule, callsheets: () => CallSheets, budget: () => Budget, contacts: () => Contacts, post: () => Post };
   let user = null;
   let currentProject = null;
   let current = null; // mounted module (has destroy/relabel)
@@ -268,19 +269,74 @@
     const read = () => ({ title: f.querySelector('[name=title]').value, kind: f.querySelector('[name=kind]').value, logline: f.querySelector('[name=logline]').value });
     return { f, read };
   }
-  function newProject() {
+  // New project: pick a starting point (blank, a built-in template or one of your own), then name it
+  async function newProject() {
+    let own = [];
+    try { own = ((await Store.loadUserDoc('ptemplates')).data || {}).templates || []; } catch (e) { /* none yet */ }
     const { f, read } = projectForm();
-    dialog(t('new_project'), f, t('create'), async () => {
-      try { const p = await Store.createProject(read()); location.hash = `#/p/${p.id}/script`; }
+    let choice = 'blank';
+    const pickBox = h('div', 'tp-pick');
+    const opts = [{ id: 'blank', name: t('tp_blank'), desc: t('tp_blank_desc'), icon: '◻' },
+      ...ProjectTemplates.builtin().map((x) => ({ ...x, icon: '★', desc: x.desc })),
+      ...own.map((x) => ({ id: 'own:' + x.id, name: x.name, kind: x.kind, desc: t('tp_own_desc'), icon: '♥', own: x }))];
+    const kindSel = f.querySelector('[name=kind]');
+    const drawPick = () => {
+      pickBox.innerHTML = '';
+      opts.forEach((o) => {
+        const b = h('button', 'tp-opt' + (choice === o.id ? ' on' : '')); b.type = 'button';
+        b.append(h('span', 'tp-ic', o.icon), h('b', '', o.name), h('small', '', o.desc || ''));
+        b.onclick = () => { choice = o.id; if (o.kind && KINDS.includes(o.kind)) kindSel.value = o.kind; drawPick(); };
+        if (o.own) {
+          const x = h('span', 'tp-del', '×'); x.title = t('delete');
+          x.onclick = async (e) => { e.stopPropagation(); try { const r = await Store.loadUserDoc('ptemplates'); const d = r.data || {}; d.templates = (d.templates || []).filter((y) => y.id !== o.own.id); await Store.saveUserDoc('ptemplates', d, r.version); opts.splice(opts.indexOf(o), 1); if (choice === o.id) choice = 'blank'; drawPick(); Production.toast(t('tp_deleted')); } catch (err) { Production.toast(errText(err)); } };
+          b.appendChild(x);
+        }
+        pickBox.appendChild(b);
+      });
+    };
+    drawPick();
+    const wrap = h('div', 'form');
+    wrap.append(h('div', 'tp-label', t('tp_start_from')), pickBox, f);
+    const close = dialog(t('new_project'), wrap, t('create'), async () => {
+      let p;
+      try { p = await Store.createProject(read()); }
       catch (e) { if (e.code === 'pro_required') { setTimeout(() => plansDialog(t('plan_limit')), 0); return; } throw e; }
+      if (choice !== 'blank') {
+        const o = opts.find((x) => x.id === choice);
+        const docs = o.own ? ProjectTemplates.freshDocs(o.own) : ProjectTemplates.builtinDocs(choice, I18N.lang);
+        if (docs.script && docs.script.titlePage) docs.script.titlePage.title = p.title;
+        await Promise.all(Object.entries(docs).map(([k, d]) => Store.saveDoc(p.id, k, d, 0).catch(() => null)));
+      }
+      location.hash = `#/p/${p.id}/${choice === 'blank' ? 'script' : 'budget'}`;
     });
+    close.el.classList.add('wide');
+    setTimeout(() => f.querySelector('[name=title]').focus(), 30);
+  }
+  // Save one of your projects as a reusable template (crew roles, budget lines, shoot days, deliverables, board columns; no names or numbers)
+  function saveAsTemplate(p) {
+    const f = h('div', 'form');
+    const nm = h('input'); nm.maxLength = 80; nm.value = p.title;
+    const l = h('label'); l.append(h('span', '', t('tp_name')), nm);
+    const sc = h('input'); sc.type = 'checkbox';
+    const sl = h('label', 'chk'); sl.append(sc, h('span', '', t('tp_with_scenes')));
+    f.append(h('p', 'muted small', t('tp_save_hint')), l, sl);
+    dialog(t('tp_save'), f, t('save'), async () => {
+      if (!nm.value.trim()) throw Object.assign(new Error('x'), { code: 'gear_name' });
+      const tpl = await ProjectTemplates.fromProject(p, sc.checked);
+      tpl.name = nm.value.trim();
+      const r = await Store.loadUserDoc('ptemplates').catch(() => ({ data: {}, version: 0 }));
+      const d = r.data || {}; d.templates = [...(d.templates || []), tpl].slice(-40);
+      await Store.saveUserDoc('ptemplates', d, r.version || 0);
+      Production.toast(t('tp_saved', { n: tpl.name }));
+    });
+    setTimeout(() => nm.select(), 30);
   }
 
   // ---------- Home: one shell (menu on the left) for Overview, Projects, Crew planner, Gear ----------
   // Each tab: [route, icon, i18n key, built?]. Add new home tools here.
   const HOME_TABS = [
     { group: 'home_g_studio', items: [['#/', '⌂', 'home_overview'], ['#/projects', '▦', 'my_projects'], ['#/planner', '▤', 'nav_bookings'], ['#/gear', '🎥', 'gear_title'], ['#/locations', '📍', 'home_locations']] },
-    { group: 'home_g_business', items: [['#/pipeline', '◎', 'home_pipeline'], ['#/invoices', '🧾', 'bk_title'], ['#/contracts', '✍', 'home_contracts'], ['#/people', '☎', 'home_addressbook'], ['#/company', '🏢', 'co_title']] },
+    { group: 'home_g_business', items: [['#/pipeline', '◎', 'home_pipeline'], ['#/invoices', '🧾', 'bk_title'], ['#/money', '📈', 'ex_title'], ['#/contracts', '✍', 'home_contracts'], ['#/people', '☎', 'home_addressbook'], ['#/company', '🏢', 'co_title']] },
   ];
   function homeShell(active, crumbs) {
     App.readOnly = false;
@@ -372,7 +428,9 @@
       edit.onclick = (e) => { e.preventDefault(); const { f, read } = projectForm(p); dialog(t('rename'), f, t('save'), async () => { await Store.updateProject(p.id, read()); onChange(); }); };
       const del = h('button', 'icon', '🗑'); del.title = t('delete');
       del.onclick = (e) => { e.preventDefault(); dialog(t('delete'), h('p', '', t('confirm_delete', { t: p.title })), t('delete'), async () => { await Store.deleteProject(p.id); onChange(); }, true); };
-      if (p.role === 'owner' || !p.role) more.append(edit, del); else if (p.role === 'editor') more.append(edit);
+      const tpl = h('button', 'icon', '⧉'); tpl.title = t('tp_save');
+      tpl.onclick = (e) => { e.preventDefault(); saveAsTemplate(p); };
+      if (p.role === 'owner' || !p.role) more.append(tpl, edit, del); else if (p.role === 'editor') more.append(edit);
       card.appendChild(more);
     }
     return card;
@@ -411,6 +469,11 @@
       const days = (((p.docs || {}).schedule || {}).days || []).filter((d) => d.date && d.date >= today);
       shootAhead += days.length;
       days.forEach((d, i) => { if (d.date <= horizon) events.push({ date: d.date, icon: '🎬', title: t('ov_shoot_day', { n: ((p.docs.schedule.days || []).filter((x) => x.date).indexOf(d)) + 1 }), sub: p.title, href: `#/p/${p.id}/schedule`, kind: 'shoot' }); });
+      // Post-production deliverables that are due (or late)
+      (((p.docs || {}).post || {}).deliverables || []).filter((d) => !d.done && d.due && d.due <= horizon).forEach((d) => {
+        const late = d.due < today;
+        events.push({ date: late ? today : d.due, icon: late ? '⚠' : '🎞', title: t(late ? 'ov_del_late' : 'ov_del_due', { n: d.name }), sub: p.title, href: `#/p/${p.id}/post`, kind: late ? 'deadline' : 'booking' });
+      });
     });
     const jobs = plan.jobs || [], gear = plan.gear || [], team = plan.team || [];
     (plan.bookings || []).filter((b) => b.status !== 'declined' && (b.end || b.start) >= today && b.start <= horizon).forEach((b) => {
@@ -645,7 +708,7 @@
     current = Gear.mount(pane);
   }
   // Business tools: quotes & invoices, address book, company details + documents
-  const HOME_TOOLS = { '#/invoices': () => Books, '#/people': () => People, '#/company': () => Company, '#/pipeline': () => Pipeline, '#/contracts': () => Contracts, '#/locations': () => Locations };
+  const HOME_TOOLS = { '#/invoices': () => Books, '#/people': () => People, '#/company': () => Company, '#/pipeline': () => Pipeline, '#/contracts': () => Contracts, '#/locations': () => Locations, '#/money': () => Expenses };
   function homeTool(hash) {
     const pane = homeShell(hash, homeCrumbs());
     current = HOME_TOOLS[hash]().mount(pane);

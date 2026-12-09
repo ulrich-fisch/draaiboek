@@ -150,6 +150,16 @@ t('owner can now make more projects', (await post('/api/projects', { title: 'Fre
 r = await post('/api/me/docs/prefs', { data: { hotkeys: { undo: ['Alt+U'] } }, version: 0 }, B);
 t('save prefs', r.status === 200);
 t('prefs come back for the same user only', (await (await call('/api/me/docs/prefs', {}, B)).json()).data.hotkeys.undo[0] === 'Alt+U' && (await (await call('/api/me/docs/prefs', {}, O)).json()).data === null);
+// Post-production doc in a project (shows in /api/planner for Overview), expenses + project templates as user docs
+r = await post(`/api/projects/${PP.id}/docs/post`, { data: { versions: [{ id: 'v1', name: 'V1', status: 'sent' }], notes: [], deliverables: [{ id: 'd1', name: 'Web master', due: '2030-01-05', done: false }] }, version: 0 }, B);
+t('save post-production doc', r.status === 200);
+pl = await (await call('/api/planner', {}, B)).json();
+t('planner includes post deliverables', pl.projects.some((p) => p.docs && p.docs.post && p.docs.post.deliverables[0].name === 'Web master'));
+r = await post('/api/me/docs/expenses', { data: { expenses: [{ id: 'e1', desc: 'Fuel', amount: 115, vat: true, target: 'p:' + PP.id }] }, version: 0 }, B);
+t('save expenses doc', r.status === 200);
+t('expenses private to the owner', (await (await call('/api/me/docs/expenses', {}, O)).json()).data === null);
+r = await post('/api/me/docs/ptemplates', { data: { templates: [{ id: 'tp1', name: 'My corporate', docs: { budget: { sections: [] } } }] }, version: 0 }, B);
+t('save project templates doc', r.status === 200 && (await (await call('/api/me/docs/ptemplates', {}, B)).json()).data.templates[0].name === 'My corporate');
 // Admin page (owner only)
 t('/api/me says admin for the owner only', meO.admin === true && meO.stage === 'live' && (await (await call('/api/me', {}, B)).json()).admin === false);
 t('non-admin gets 404 on admin API', (await call('/api/admin/overview', {}, B)).status === 404 && (await call('/api/admin/users', {}, B)).status === 404);

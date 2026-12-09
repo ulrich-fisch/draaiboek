@@ -42,7 +42,7 @@ New accounts get 14 days of Pro features free. During the trial you can still on
 3. Pro switches on as soon as PayFast confirms the payment.
 
 To stop Pro, open the account menu → \`Plan\` → \`Cancel Pro\`. Pro features stop straight away and PayFast stops the subscription.`),
-    art('find-way', 'Finding your way around', '2026-12-09', `
+    art('find-way', 'Finding your way around', '2026-12-10', `
 ## The top bar
 - **Draaiboek** logo: back to the Overview page.
 - The path next to it (for example "All projects / Oom Paul") shows where you are; click a part to go back.
@@ -53,9 +53,9 @@ To stop Pro, open the account menu → \`Plan\` → \`Cancel Pro\`. Pro features
 ## The menu on the left
 On the home side it has two groups:
 - **Studio**: Overview, My projects, Crew planner, Gear, Locations.
-- **Business**: Clients pipeline, Quotes & invoices, Contracts & releases, Address book, Company.
+- **Business**: Clients pipeline, Quotes & invoices, Expenses & profit, Contracts & releases, Address book, Company.
 
-Inside a project the menu lists the project's modules (Write, Plan, Shoot, Manage).
+Inside a project the menu lists the project's modules (Write, Plan, Shoot, Manage, Finish).
 
 Click \`« Collapse\` at the bottom (or press \`Ctrl+\\\`) to shrink the menu to icons and give the page more room. Your choice is remembered. On a phone the menu becomes a strip you can swipe sideways.
 
@@ -79,29 +79,54 @@ Click your initial in the top right corner:
 
   // ------------------------------------------------------------------
   sec('overview', '⌂', 'Overview (start page)', [
-    art('overview', 'What the Overview shows', '2026-12-09', `
+    art('overview', 'What the Overview shows', '2026-12-10', `
 The Overview is the first page after signing in.
 
 - **Greeting and date**, with quick buttons for the Crew planner and \`+ New project\`.
 - **Numbers at a glance**: projects, pages written, shoot days ahead, items of gear and the money owed to you. Click a number to open that part.
 - **Getting started**: a short checklist for new accounts (create a project, write a scene, add your team, list your gear). It disappears once everything is done, or click ✕ to hide it.
 - **Recent projects**: your four most recently changed projects.
-- **Coming up**: the next three weeks, day by day. It includes shoot days from your schedules, crew and gear bookings, deadlines, gear that is due back or late, invoices due or overdue, company documents that expire, and clients to follow up. Click any line to open it.
+- **Coming up**: the next three weeks, day by day. It includes shoot days from your schedules, crew and gear bookings, deadlines, post-production deliverables that are due or late (🎞 / ⚠), gear that is due back or late, invoices due or overdue, company documents that expire, and clients to follow up. Click any line to open it.
 - **Your tools** and a **tip of the day**.`),
   ]);
 
   // ------------------------------------------------------------------
   sec('projects', '▦', 'Projects', [
-    art('create', 'Create, edit and delete a project', '2026-12-09', `
+    art('create', 'Create, edit and delete a project', '2026-12-10', `
 1. Click \`+ New project\` (Overview, My projects, or the dashed "New project" card).
-2. Give it a title, choose the type (feature, short, series episode, music video, commercial, documentary, other) and optionally write a one-sentence logline.
-3. Click \`Create\`. The project opens on the script.
+2. Under **Start from**, pick \`Blank project\` or a template (see "Project templates" below). Picking a template also sets the type.
+3. Give it a title, check the type (feature, short, series episode, music video, commercial, documentary, other) and optionally write a one-sentence logline.
+4. Click \`Create\`. A blank project opens on the script; a project from a template opens on its budget.
 
-On **My projects**, each card has ✎ (edit title, type and logline) and 🗑 (delete). Deleting removes the project and everything in it, permanently.
+On **My projects**, each card has ⧉ (save as template), ✎ (edit title, type and logline) and 🗑 (delete). Deleting removes the project and everything in it, permanently.
 
 Use the search box and the sort menu (recently changed, title A–Z, most pages) to find projects.
 
 > The free plan allows 3 of your own projects. Projects shared with you do not count.`),
+    art('templates', 'Project templates', '2026-12-10', `
+A template fills a new project with a sensible start so you don't build the same budget and crew list every time.
+
+## Built-in templates
+\`Corporate / brand video\`, \`Music video\`, \`TV / online commercial\`, \`Short film\`, \`Documentary / interview series\`, \`Event coverage\` and \`Podcast / studio series\`. Each one sets up:
+- **Script**: a few starter scene headings with a line of action.
+- **Beat board**: columns that fit the format (for example Hook, Problem, Solution, Proof, Call to action).
+- **Budget**: the usual sections and lines with quantities (rates left empty for you).
+- **Cast & crew**: the usual crew roles, without names.
+- **Schedule**: the usual number of shoot days, without dates.
+- **Post-production**: the usual deliverables with specs, and the number of feedback rounds.
+
+Templates come in the language the app is set to (\`EN\` / \`AF\`) when you create the project.
+
+## Your own templates
+1. On **My projects**, click ⧉ on a project you're happy with.
+2. Give the template a name. Tick \`Also keep the scene headings\` if you want the scene list too.
+3. Click \`Save\`. It now appears under **Start from** with a ♥.
+
+What is kept: crew roles and rates, budget lines and rates, the number of shoot days and their banners, deliverables and specs, feedback rounds, beat board columns and cards. What is left out: names, phone numbers, emails, cast, dates, budget actuals and the script text.
+
+To delete one of your templates, click the × on it in the **Start from** list.
+
+> Templates are private to your account.`),
     art('sharing', 'Share a project with your team', '2026-12-09', `
 Sharing needs Pro (or the trial).
 
@@ -291,6 +316,49 @@ Only add people who agreed to it; their details stay private to your account.
   ]);
 
   // ------------------------------------------------------------------
+  sec('post', '🎞', 'Post-production (per project)', [
+    art('overview', 'Track the edit to final delivery', '2026-12-10', `
+Open a project and click **Post-production** (under **Finish** in the menu). It has three tabs: \`Versions\`, \`Feedback\` and \`Deliverables\`. The number on each tab shows what is still open.
+
+The tiles at the top show:
+- **Latest cut** and its status.
+- **Open notes**: feedback still to do.
+- **Delivered**: deliverables done out of the total.
+- **Next due**: the next deliverable date (orange when late).
+- **Feedback rounds**: cuts sent so far / the rounds the quote includes. Type the included number in the little box. When you go over, it turns orange and says "over the limit!", handy before you agree to another round.
+
+> Deliverables with a due date show up in **Coming up** on the Overview.`),
+    art('versions', 'Versions (cuts)', '2026-12-10', `
+1. Click \`+ Add a cut\`.
+2. Fill in the **Name** (for example "Rough cut V1"), the date, the **Review link** (Frame.io, Vimeo, Drive…) and what changed.
+3. Click \`Save\`.
+
+Each cut has a status you can change on the card: \`Cutting\`, \`With client\`, \`Changes asked\` or \`Approved\`. The coloured edge follows the status. \`Watch\` opens the review link; the 💬 button jumps to that cut's notes. Click ✎ to edit or delete a cut (deleting also removes its notes).`),
+    art('feedback', 'Feedback notes', '2026-12-10', `
+## Add notes one by one
+In the row at the top choose the cut, type who said it (remembered for next time), an optional timecode and the note, then press \`Enter\` or \`+\`. If you start the note with a timecode (like \`01:12 make the logo bigger\`), it is moved into the timecode box for you.
+
+## Paste a whole email
+Click \`Paste notes\`, paste the client's email or list and click \`Add to list\`. Every line becomes a note; a timecode at the start of a line (\`01:12\` or \`00:01:12:05\`) is picked up. Bullets and numbers are removed.
+
+## Work through them
+- Tick the box when a note is done.
+- ⊘ marks a note as \`Won't do\` (struck through, kept for the record).
+- ✎ edits the timecode, who said it and the note; ✕ deletes it.
+- Filter by cut and by \`To do\`, \`Done\`, \`Won't do\` or \`All\`.
+
+\`Copy for the editor\` copies the notes you are looking at as a neat checklist, sorted by timecode, to paste into WhatsApp or an email. \`PDF\` prints them.`),
+    art('deliverables', 'Deliverables checklist', '2026-12-10', `
+List everything the client must receive and tick it off as it goes out.
+
+1. Click a **Quick add** chip (Broadcast master, Web master, Social 9:16, Square 1:1, Cut-downs, Subtitles, Audio stems, Textless master, Stills / thumbnail, Archive) to add it with a typical spec, or click \`+ Add deliverable\` for your own.
+2. Click a deliverable (or ✎) to change **What**, the **Spec**, the **Due** date and notes.
+3. Tick the box when it is delivered. The date is noted and the progress bar fills up.
+
+Late items show their due date in red, and appear as "Late delivery" on the Overview.`),
+  ]);
+
+  // ------------------------------------------------------------------
   sec('planner', '▤', 'Crew planner', [
     art('basics', 'How the planner works', '2026-12-09', `
 The crew planner shows who works when, across all your projects and planner-only jobs.
@@ -462,6 +530,34 @@ The numbers at the top: owed to you, overdue, paid this month and the value of o
   ]);
 
   // ------------------------------------------------------------------
+  sec('money', '📈', 'Expenses & profit', [
+    art('expenses', 'Record expenses and receipts', '2026-12-10', `
+Open **Expenses & profit** in the Business menu.
+
+1. Click \`Snap a receipt\` (opens the camera on a phone) or \`+ Add expense\`.
+2. Fill in **What**, the **Supplier**, the date and the **Amount (incl. VAT)**. Leave \`Includes 15% VAT\` ticked if the slip has VAT on it; the VAT part is worked out for you.
+3. Pick a **Category** and **For**: a project, a planner job, or \`Company overhead\`.
+4. Under **Paid by**, choose \`The company paid\` or \`Someone paid from their own pocket\`. For the second, type who paid.
+5. Click \`Save\`.
+
+Use \`Add receipt photo or PDF\` in the dialog to attach the slip later (photos are shrunk to save space). Click any row to edit or delete it; 📎 opens the receipt, ⚠ means it still needs one.
+
+The tiles show what you spent this month, the VAT you can claim, what you owe people and how many recent expenses have no receipt. Filter by month, project and category, or search. \`Excel\` downloads the month you are looking at for your bookkeeper.`),
+    art('reimburse', 'Paying people back', '2026-12-10', `
+The \`To pay back\` tab groups everything crew paid from their own pocket by person, with the total. When you've paid someone, click \`Paid back R …\` on their card and those expenses are marked as paid back.`),
+    art('profit', 'Profit per project', '2026-12-10', `
+The \`Profit per project\` tab shows, for every project and planner job:
+- **Budget**: the project budget's grand total (with contingency).
+- **Quoted**: sent or accepted quotes (excl. VAT).
+- **Invoiced**: invoices that are not drafts or cancelled (excl. VAT).
+- **Costs**: expenses (excl. VAT) + confirmed crew bookings at their rates + confirmed gear bookings at their day rates + consumables used.
+- **Profit** and **Margin** (profit as a part of what you invoiced).
+
+Click a row to see the costs split up and how much has been received. **Company overhead** (expenses not linked to a project) is subtracted in the **All together** line.
+
+> Profit is only as good as the numbers behind it: give crew and gear rates in the planner, and link expenses and invoices to the right project.`),
+  ]);
+
   sec('contracts', '✍', 'Contracts & releases', [
     art('make', 'Make a contract from a template', '2026-12-09', `
 1. \`+ New contract\` and pick a template: crew deal memo, talent release, location agreement, extras release or NDA (or one of your own templates).
@@ -557,7 +653,12 @@ A link stops working when a new one is made, when it is cancelled, or (for shari
 
   // ------------------------------------------------------------------
   sec('new', '✨', "What's new", [
-    art('log', 'Changes, newest first', '2026-12-09', `
+    art('log', 'Changes, newest first', '2026-12-10', `
+## 10 December 2026
+- Post-production in every project: cuts with review links, client feedback notes (paste an email, timecodes picked up), feedback rounds, and a deliverables checklist that shows up on the Overview.
+- Expenses & profit: snap receipts, VAT worked out, paying crew back, and profit per project (invoiced minus expenses, crew, gear and consumables).
+- Project templates: start a new project as a corporate, music video, commercial, short, documentary, event or podcast, or save any project as your own template.
+
 ## 9 December 2026
 - Clients pipeline, Contracts & releases (signing on a phone with POPIA consent and an audit trail) and a Locations library.
 - Quotes & invoices, Address book and Company (details, logo, banking, documents with expiry warnings).
