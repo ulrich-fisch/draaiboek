@@ -96,3 +96,5 @@
 - [x] Gear tracking: check out / check in to crew with due dates and history, who has what (by person / by project), availability strip, consumables with stock levels and low warnings (feeds project budget), kits
 - [x] Business batch 1: Quotes & invoices (VAT, payments, PDF tax invoices, fill from budget/bookings), Address book (import, push to projects/planner), Company details + documents with expiry warnings
 - [x] Business batch 2: Clients pipeline, Contracts & releases (e-sign on phone, POPIA consent, audit trail), Locations library
+- [x] Admin → Help guide (every feature documented; updated with every change) + i18n duplicate/missing check (tools/check-i18n.mjs)
+- [ ] Public help section (from the same guide, translated to Afrikaans)

@@ -21,7 +21,21 @@
     const search = h('input', 'adm-search'); search.type = 'search'; search.placeholder = t('ad_search');
     const table = h('div', 'adm-table');
     const more = h('p', 'muted small');
-    box.append(head, hint, stats, h('h2', '', t('ad_setup')), setup, h('h2', '', t('ad_users')), search, table, more);
+    // Two tabs: Accounts (numbers, setup, users) and the Help guide (how to use every part, kept up to date)
+    const tabs = h('div', 'gr-views adm-tabs');
+    const accounts = h('div', 'adm-accounts'), help = h('div', 'adm-help');
+    accounts.append(hint, stats, h('h2', '', t('ad_setup')), setup, h('h2', '', t('ad_users')), search, table, more);
+    box.append(head, tabs, accounts, help);
+    let tab = 'accounts';
+    try { if (localStorage.getItem('draaiboek_admin_tab') === 'help') tab = 'help'; } catch (e) { /* storage off */ }
+    let helpView = null;
+    const showTab = () => {
+      tabs.innerHTML = '';
+      [['accounts', 'ad_tab_accounts'], ['help', 'ad_tab_help']].forEach(([v, k]) => { const b = h('button', 'gr-view' + (tab === v ? ' on' : ''), t(k)); b.type = 'button'; b.dataset.v = v; b.onclick = () => { tab = v; try { localStorage.setItem('draaiboek_admin_tab', v); } catch (e) { /* storage off */ } showTab(); }; tabs.appendChild(b); });
+      accounts.hidden = tab !== 'accounts'; help.hidden = tab !== 'help';
+      if (tab === 'help' && !helpView) helpView = Help.mount(help);
+    };
+    showTab();
 
     search.oninput = () => { clearTimeout(timer); timer = setTimeout(() => { q = search.value.trim(); loadUsers(); }, 250); };
 
