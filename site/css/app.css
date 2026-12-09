@@ -1282,3 +1282,83 @@ td.ga-c:hover { outline: 2px solid var(--accent); }
 .gr-coming .rq-actions { margin-top: 8px; }
 @media (max-width: 760px) { .go-grid { grid-template-columns: 1fr; } .ga-legend { margin-left: 0; } }
 .go-row.late { padding-left: 8px; padding-right: 4px; border-radius: 8px; }
+
+/* ---------- Address book ---------- */
+.ab-name { display: flex; align-items: center; gap: 10px; }
+.ab-name > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.ab-name b { font-weight: 600; }
+.ab-name small { color: var(--muted); font-size: 11px; }
+.ab-av { flex-shrink: 0; }
+.ab-av.t-cast { background: #db2777; } .ab-av.t-client { background: #059669; } .ab-av.t-supplier { background: #d97706; } .ab-av.t-other { background: #64748b; }
+.ab-skills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.ab-skills span { font-size: 10px; background: var(--panel2); border-radius: 999px; padding: 1px 7px; color: var(--muted); }
+.ab-role { font-size: 13px; }
+.ab-nowrap { white-space: nowrap; }
+.ab-mail { font-size: 12px; color: var(--muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gr-tools a.icon { text-decoration: none; }
+a.gr-crow { display: block; color: var(--accent2); }
+@media (max-width: 900px) { .ab-t th:nth-child(5), .ab-t td:nth-child(5), .ab-t th:nth-child(3), .ab-t td:nth-child(3) { display: none; } }
+
+/* ---------- Company ---------- */
+.co-cols { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); gap: 16px; align-items: start; }
+.co-top { display: flex; gap: 14px; align-items: center; margin-bottom: 10px; }
+.co-logo { width: 84px; height: 84px; border-radius: 14px; border: 1px dashed var(--line); background: var(--panel2); display: grid; place-items: center; cursor: pointer; overflow: hidden; color: var(--muted); font: 600 22px Inter, sans-serif; flex-shrink: 0; padding: 0; }
+.co-logo small { font-size: 11px; display: block; margin-top: -18px; }
+.co-logo img { max-width: 100%; max-height: 100%; object-fit: contain; background: #fff; }
+.co-name { font-size: 16px; display: block; }
+.co-line { color: var(--muted); padding: 2px 0; white-space: pre-line; }
+.co-doc { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.co-doc:first-of-type { border-top: 0; }
+.co-doc .gr-pill { white-space: nowrap; }
+.co-doc.st-expired .ov-ti { background: rgba(248, 113, 113, .18); }
+.co-doc.st-soon .ov-ti { background: rgba(251, 191, 36, .2); }
+.co-missing { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 4px; }
+.co-file { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 960px) { .co-cols { grid-template-columns: 1fr; } }
+
+/* ---------- Quotes & invoices ---------- */
+.gr-pill.info { background: rgba(56, 189, 248, .15); color: var(--accent2); }
+.gr-pill:not(.ok):not(.some):not(.bad):not(.info) { background: var(--panel2); color: var(--muted); }
+.bk-no { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bk-sub { display: block; color: var(--muted); font-size: 11px; }
+.bk-late { color: var(--bad); font-weight: 600; }
+.bk-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.bk-title { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.bk-title h1 { margin: 0; font-size: 22px; }
+.bk-cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+.bk-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+.bk-cinfo { margin-top: 6px; }
+table.bk-lines { width: 100%; border-collapse: collapse; font-size: 13px; }
+.bk-lines th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: 4px 4px 8px; }
+.bk-lines td { padding: 3px 4px; border-top: 1px solid var(--line); vertical-align: middle; }
+.bk-lines .n { text-align: right; }
+.bk-lines input, .bk-lines select { width: 100%; padding: 6px 8px; font-size: 13px; }
+.bk-lines .bk-nin { width: 70px; text-align: right; } .bk-lines .bk-rin { width: 110px; text-align: right; }
+.bk-lines select { width: 92px; }
+.bk-amt { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+.bk-head .bk-hin { font-weight: 700; background: var(--panel2); }
+.bk-lines .gr-tools { white-space: nowrap; width: 1%; }
+.bk-totals { display: flex; flex-direction: column; gap: 6px; }
+.bk-trow { display: flex !important; flex-direction: row !important; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
+.bk-trow b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bk-trow.big { border-top: 1px solid var(--line); padding-top: 8px; font-size: 16px; }
+.bk-trow.late b { color: var(--bad); }
+.bk-disc input { width: 70px; padding: 4px 6px; text-align: right; margin-left: auto; }
+.bk-vat input { width: auto; margin: 0 4px 0 0; vertical-align: middle; }
+.bk-more { position: relative; }
+.bk-more summary { list-style: none; }
+.bk-more summary::-webkit-details-marker { display: none; }
+.bk-menu { position: absolute; right: 0; top: 110%; z-index: 30; display: flex; flex-direction: column; min-width: 190px; padding: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 14px 40px rgba(0, 0, 0, .35); }
+.bk-menu button { background: none; border: 0; text-align: left; padding: 8px 10px; border-radius: 8px; color: var(--text); font: 500 13px Inter, sans-serif; cursor: pointer; }
+.bk-menu button:hover { background: var(--panel2); }
+.bk-fillopts { display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 1000px) { .bk-cols { grid-template-columns: 1fr; } .bk-grid { grid-template-columns: 1fr 1fr !important; } }
+@media print { .print-generic .inv img { max-height: 60px; } }
+.form label.chk { display: flex; flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-weight: 500; }
+.form label.chk input { width: auto; margin: 0; }
+.bk-grid > label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; color: var(--muted); min-width: 0; }
+.bk-grid > label > input, .bk-grid > label > select { width: 100%; font-weight: 400; }
+.bk-cinfo .small { font-weight: 400; }
+.bk textarea { width: 100%; }
+.bk-grid { display: grid; gap: 12px 14px; align-items: start; }
+@media print { .stage-banner { display: none !important; } }

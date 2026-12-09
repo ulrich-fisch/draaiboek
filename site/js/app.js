@@ -280,7 +280,8 @@
   // Each tab: [route, icon, i18n key, built?]. Add new home tools here.
   const HOME_TABS = [
     { group: 'home_g_studio', items: [['#/', '⌂', 'home_overview'], ['#/projects', '▦', 'my_projects'], ['#/planner', '▤', 'nav_bookings'], ['#/gear', '🎥', 'gear_title']] },
-    { group: 'home_g_soon', items: [['#/soon/addressbook', '☎', 'home_addressbook', 'soon'], ['#/soon/locations', '⌖', 'home_locations', 'soon']] },
+    { group: 'home_g_business', items: [['#/invoices', '🧾', 'bk_title'], ['#/people', '☎', 'home_addressbook'], ['#/company', '🏢', 'co_title']] },
+    { group: 'home_g_soon', items: [['#/soon/pipeline', '◎', 'home_pipeline', 'soon'], ['#/soon/contracts', '✍', 'home_contracts', 'soon'], ['#/soon/locations', '⌖', 'home_locations', 'soon']] },
   ];
   function homeShell(active, crumbs) {
     App.readOnly = false;
@@ -323,6 +324,9 @@
     if (hs === '#/planner') return [{ text: t('nav_bookings') }];
     if (hs.startsWith('#/planner/shared')) return [{ text: t('team_schedules') }];
     if (hs === '#/gear') return [{ text: t('gear_title') }];
+    if (hs === '#/invoices') return [{ text: t('bk_title') }];
+    if (hs === '#/people') return [{ text: t('home_addressbook') }];
+    if (hs === '#/company') return [{ text: t('co_title') }];
     if (hs === '#/admin') return [{ text: t('ad_title') }];
     if (hs.startsWith('#/soon/')) return [{ text: t('home_' + hs.slice(7)) }];
     return [{ text: t('home_overview') }];
@@ -331,12 +335,11 @@
 
   // Data the Overview and Projects pages share (loaded once per visit)
   async function homeData() {
-    const [projects, plan] = await Promise.all([
-      Store.projects(),
-      Store.loadUserDoc('planner').then((r) => r.data || {}).catch(() => ({})),
-    ]);
-    return { projects, plan };
+    const doc = (k) => Store.loadUserDoc(k).then((r) => r.data || {}).catch(() => ({}));
+    const [projects, plan, books, company, people] = await Promise.all([Store.projects(), doc('planner'), doc('books'), doc('company'), doc('people')]);
+    return { projects, plan, books, company, peopleList: people.people || [] };
   }
+  const addDaysIso = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return isoDay(d); };
   const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const dayLabel = (s, today) => {
     const d = new Date(s + 'T12:00:00'), n = Math.round((d - new Date(today + 'T12:00:00')) / 86400000);
@@ -397,7 +400,7 @@
     try { sched = await Store.planner(); } catch (e) { /* the overview still works without shoot days */ }
     if (!body.isConnected) return;
     body.innerHTML = '';
-    const { projects, plan } = data;
+    const { projects, plan, books, company } = data;
     const today = isoDay(new Date()), horizon = isoDay(new Date(Date.now() + 21 * 86400000));
     const titleOf = (id) => (projects.find((p) => String(p.id) === String(id)) || {}).title || '';
     // Shoot days (from each project's schedule), planner bookings and deadlines in the next three weeks
@@ -424,6 +427,18 @@
       const late = c.due < today;
       events.push({ date: late ? today : c.due, icon: late ? '⚠' : '↙', title: t(late ? 'ov_gear_late' : 'ov_gear_due', { t: g.name }), sub: c.person + (late ? ' · ' + ((n) => t(n === 1 ? 'go_late_by1' : 'go_late_by', { n }))(Math.round((new Date(today + 'T12:00:00') - new Date(c.due + 'T12:00:00')) / 86400000)) : ''), href: '#/gear', kind: late ? 'deadline' : 'booking' });
     });
+    // Invoices due or overdue, and company documents that expire
+    const ddiff = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
+    let owed = 0;
+    if (window.Books) (books.invoices || []).filter((d) => d.status === 'sent').forEach((d) => {
+      const c = Books.calc(d); if (c.balance <= 0) return; owed += c.balance;
+      const p = data.peopleList.find((x) => x.id === d.client);
+      if (d.due && d.due <= horizon) events.push({ date: d.due < today ? today : d.due, icon: d.due < today ? '⚠' : '🧾', title: t(d.due < today ? 'ov_inv_late' : 'ov_inv_due', { n: d.no }), sub: [p ? p.company || p.name : '', Books.rand(c.balance)].filter(Boolean).join(' · '), href: '#/invoices', kind: d.due < today ? 'deadline' : 'booking' });
+    });
+    (company.docs || []).filter((d) => d.expires && d.expires <= addDaysIso(today, 30)).forEach((d) => {
+      const late = d.expires < today;
+      events.push({ date: late ? today : d.expires, icon: late ? '⚠' : '📄', title: t(late ? 'ov_doc_expired' : 'ov_doc_expires', { n: d.name || t('cot_' + d.type) }), sub: late ? t('co_expired_on', { d: I18N.fmtDate(new Date(d.expires + 'T12:00:00').getTime()) }) : t('co_expires_in', { n: ddiff(today, d.expires) }), href: '#/company', kind: late ? 'deadline' : 'booking' });
+    });
     events.sort((a, b) => a.date.localeCompare(b.date) || ['deadline', 'shoot', 'booking'].indexOf(a.kind) - ['deadline', 'shoot', 'booking'].indexOf(b.kind));
 
     // Numbers at a glance
@@ -435,7 +450,8 @@
       tile('▦', projects.length, t(projects.length === 1 ? 'ov_projects1' : 'ov_projects'), '#/projects'),
       tile('✎', pages ? Fountain.fmtPages(pages) : 0, t('ov_pages'), '#/projects'),
       tile('🎬', shootAhead, t(shootAhead === 1 ? 'ov_shoot1' : 'ov_shoot'), '#/planner'),
-      tile('🎥', units, t(units === 1 ? 'ov_gear1' : 'ov_gear'), '#/gear'));
+      tile('🎥', units, t(units === 1 ? 'ov_gear1' : 'ov_gear'), '#/gear'),
+      tile('💰', owed ? Books.rand(owed).replace(/\.\d\d$/, '') : 'R 0', t('ov_owed'), '#/invoices'));
     body.appendChild(stats);
 
     const cols = h('div', 'ov-cols');
@@ -621,6 +637,12 @@
     const pane = homeShell('#/gear', homeCrumbs());
     current = Gear.mount(pane);
   }
+  // Business tools: quotes & invoices, address book, company details + documents
+  const HOME_TOOLS = { '#/invoices': () => Books, '#/people': () => People, '#/company': () => Company };
+  function homeTool(hash) {
+    const pane = homeShell(hash, homeCrumbs());
+    current = HOME_TOOLS[hash]().mount(pane);
+  }
 
   // ---------- Module menu collapse (all project pages) ----------
   const railMin = () => { try { return localStorage.getItem('draaiboek_rail_min') === '1'; } catch (e) { return false; } };
@@ -670,10 +692,11 @@
     if (location.hash === '#/planner') return planner();
     if (location.hash === '#/projects') return projectsPage();
     if (location.hash === '#/gear') return gearPage();
+    if (HOME_TOOLS[location.hash]) return homeTool(location.hash);
     if (location.hash === '#/admin') return user.admin ? adminView() : (location.hash = '#/');
     const sp = location.hash.match(/^#\/planner\/shared\/(\d+)$/);
     if (sp) return planner(Number(sp[1]));
-    const so = location.hash.match(/^#\/soon\/(addressbook|locations)$/);
+    const so = location.hash.match(/^#\/soon\/(pipeline|contracts|locations)$/);
     if (so) return soonHome(so[1]);
     return overview();
   }

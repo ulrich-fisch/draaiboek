@@ -292,12 +292,22 @@ t('project delete removes members + comments', (await post(`/api/projects/${OP.i
 r = await post('/api/projects', { title: 'B film' }, B); const PB = (await r.json()).project;
 await post(`/api/projects/${PB.id}/docs/script`, { data: { elements: [] }, version: 0 }, B);
 await img(`/api/projects/${PB.id}/files`, 'image/jpeg', new Uint8Array([1, 2, 3]), B);
+// Company files (per user) and the new per-user documents
+const uf = await img('/api/me/files', 'application/pdf', new Uint8Array([37, 80, 68, 70]), B);
+const ufName = (await uf.json()).name;
+t('user file upload (pdf)', uf.status === 200 && /\.pdf$/.test(ufName) && store.has(`u${sql.prepare("SELECT id FROM users WHERE email = 'b@b.co'").get().id}/${ufName}`));
+t('user file: wrong type refused', (await img('/api/me/files', 'text/html', new Uint8Array([60]), B)).status === 415);
+t('user file readable by owner', (await call('/api/me/files/' + ufName, {}, B)).status === 200);
+t('user file not readable by others', (await call('/api/me/files/' + ufName, {}, A2 || '')).status !== 200);
+for (const k of ['books', 'people', 'company']) t(`user doc ${k} saves`, (await post('/api/me/docs/' + k, { data: { ok: k }, version: 0 }, B)).status === 200 && (await (await call('/api/me/docs/' + k, {}, B)).json()).data.ok === k);
+t('unknown user doc kind refused', (await post('/api/me/docs/secrets', { data: {}, version: 0 }, B)).status === 404);
 t('delete account needs right password', (await post('/api/me/delete', { password: 'nope' }, B)).status === 401);
 t('delete account', (await post('/api/me/delete', { password: 'password-b' }, B)).status === 200);
 t('deleted user signed out', (await call('/api/me', {}, B)).status === 401);
 t('deleted user cannot log in', (await post('/api/login', { email: 'b@b.co', password: 'password-b' })).status === 401);
 t('deleted user data gone', !sql.prepare('SELECT 1 FROM projects WHERE id = ?').get(PB.id) && !sql.prepare('SELECT 1 FROM docs WHERE project_id = ?').get(PB.id) && !sql.prepare('SELECT 1 FROM user_docs WHERE user_id NOT IN (SELECT id FROM users)').get() && !sql.prepare('SELECT 1 FROM planner_access WHERE owner_id NOT IN (SELECT id FROM users)').get());
 t('deleted user images gone', [...store.keys()].filter((k) => k.startsWith(`p${PB.id}/`)).length === 0);
+t('deleted user company files gone', [...store.keys()].filter((k) => k.startsWith('u') && k.endsWith(ufName)).length === 0);
 t('email can be reused after deletion', (await post('/api/register', { email: 'b@b.co', password: 'password-c' })).status === 200);
 
 console.log(fails ? `\n${fails} FAILED` : '\nAll tests passed');
