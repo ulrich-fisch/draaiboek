@@ -582,7 +582,7 @@ async function api(request, env, url) {
       if (!target) return fail('not_found', 404);
       const action = String(body.action || '');
       if (action === 'grant_pro') {
-        if (target.plan === 'pro') return fail('already_pro', 400);
+        if (target.plan === 'pro') return fail('target_already_pro', 400);
         await db.prepare("UPDATE users SET plan = 'pro', plan_period = 'gift' WHERE id = ?").bind(target.id).run();
       } else if (action === 'remove_pro') {
         if (target.plan !== 'pro') return fail('not_pro', 400);

@@ -31,7 +31,7 @@ Working title "Draaiboek" (Afrikaans for screenplay); the name may still change.
 - Pencil/confirm: `/api/planner/requests` creates a token (table `requests`); crew answer on public `site/confirm.html` via `/api/confirm/:token`. Answers overlay the snapshot by bar `ref` and are applied to manual bookings by the client.
 - Calendar sync: team member calToken -> table `cal_feeds`; public `/api/cal/<token>.ics` builds all-day events from the snapshot (pencils TENTATIVE, declined left out). Needs proFeatures.
 - Crew costs: rates per team member (or contacts rate); manual bookings bill weekdays only; monthly report in the planner; "Turn into full project" writes Crew lines into the budget (`Budget.template()`).
-- Admin: `isAdmin()` = OWNER_EMAIL or ADMIN_EMAILS (comma list). `/api/admin/overview|users|users/:id` (grant_pro -> plan_period 'gift', remove_pro, extend_trial, end_trial; paying PayFast users can't be downgraded here). Screen `#/admin` (`site/js/admin.js`); non-admins get 404.
+- Admin: tabs Accounts | Help guide (localStorage `draaiboek_admin_tab`). `isAdmin()` = OWNER_EMAIL or ADMIN_EMAILS (comma list). `/api/admin/overview|users|users/:id` (grant_pro -> plan_period 'gift', remove_pro, extend_trial, end_trial; paying PayFast users can't be downgraded here). Screen `#/admin` (`site/js/admin.js`); non-admins get 404.
 - Test site: `wrangler.jsonc` env `dev` = Worker `draaiboek-dev` with its own DB `draaiboek-dev-db` + bucket `draaiboek-dev-files`, var STAGE=dev (striped banner, noindex). Cloudflare builds branch `dev` with `npx wrangler deploy --env dev`.
 - If `/api/me` answers 5xx the app retries, then shows "try again"; it only falls back to local/demo mode when there is no server at all.
 - Email (`/api/projects/:id/email`): optional secrets MAIL_FROM + RESEND_API_KEY, or a `send_email` binding named EMAIL. Only emails people in that project's contacts.
@@ -39,7 +39,12 @@ Working title "Draaiboek" (Afrikaans for screenplay); the name may still change.
 - Code and API names are English. All UI text lives in `site/js/i18n.js` in English AND Afrikaans: add every key in both. Keep the humour light and tasteful.
 - With no server (preview link / opened from disk) `site/js/store.js` switches to local mode and keeps data in the browser.
 
+## Help guide (KEEP UPDATED)
+- `site/js/help-content.js` holds the user help guide (sections → articles, tiny Markdown: "## ", "- ", "1. ", "> " tip, **bold**, `keys`), shown in Admin → Help guide (`site/js/help.js`, Admin tab `help`). It will become the public help section (English now; Afrikaans when it goes public).
+- EVERY change to how the app works must, in the same PR: update or add the matching article(s) (every button, field and step, using the exact on-screen labels), bump each changed article's `updated` date, and add a line to the "What's new" section.
+
 ## Test
+- Text: `node tools/check-i18n.mjs` (no key defined twice — the later one silently wins — and every key in English and Afrikaans).
 - Server: `node --experimental-sqlite tools/test-worker.mjs`
 - Run locally: `node --experimental-sqlite tools/dev-server.mjs` then open http://localhost:8787
 

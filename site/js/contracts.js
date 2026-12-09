@@ -71,7 +71,7 @@
       KINDS.forEach((k) => card(k, ICON[k], ContractTemplates[k][I18N.lang === 'af' ? 'af' : 'en'].title, t('ctk_' + k)));
       mine().forEach((m) => card('my:' + m.id, ICON.my, m.name, t('ct_my_template')));
       f.appendChild(h('p', 'muted small ct-legal', t('ct_legal')));
-      close = App.dialog(t('ct_new'), f, t('cancel'), () => {});
+      close = App.dialog(t('ctr_new'), f, t('cancel'), () => {});
       close.el.classList.add('wide');
       const ok = close.el.querySelector('.modal-actions .btn:not(.ghost)'); if (ok) ok.remove();
     }
@@ -81,7 +81,7 @@
       root.innerHTML = '';
       const head = h('div', 'dash-head');
       const ht = h('div'); ht.append(h('h1', '', t('home_contracts')), h('p', 'muted small gr-sub', t('ct_sub')));
-      const acts = h('div', 'dash-actions'); const nb = h('button', 'btn', '+ ' + t('ct_new')); nb.onclick = pickTemplate;
+      const acts = h('div', 'dash-actions'); const nb = h('button', 'btn', '+ ' + t('ctr_new')); nb.onclick = pickTemplate;
       acts.append(status, nb); head.append(ht, acts); root.appendChild(head);
       const month = iso(new Date()).slice(0, 7);
       const sent = list().filter((c) => c.status === 'sent'), signedM = list().filter((c) => c.status === 'signed' && c.signedAt && iso(new Date(c.signedAt)).startsWith(month)), drafts = list().filter((c) => c.status === 'draft');
@@ -91,12 +91,12 @@
       root.appendChild(stats);
       if (!list().length) {
         const e = h('div', 'empty gr-empty'); e.append(h('div', 'clap', '✍'), h('h2', '', t('ct_empty_title')), h('p', 'muted', t('ct_empty_body')));
-        const row = h('div', 'rq-actions'); const b = h('button', 'btn', '+ ' + t('ct_new')); b.onclick = pickTemplate; row.appendChild(b); e.appendChild(row);
+        const row = h('div', 'rq-actions'); const b = h('button', 'btn', '+ ' + t('ctr_new')); b.onclick = pickTemplate; row.appendChild(b); e.appendChild(row);
         e.appendChild(h('p', 'muted small ct-legal', t('ct_legal')));
         root.appendChild(e); return;
       }
       const filters = h('div', 'gr-filters');
-      const q = h('input', 'gr-q'); q.type = 'search'; q.placeholder = t('ct_search'); q.value = state.q; q.oninput = () => { state.q = q.value; rows(); };
+      const q = h('input', 'gr-q'); q.type = 'search'; q.placeholder = t('ctr_search'); q.value = state.q; q.oninput = () => { state.q = q.value; rows(); };
       const chips = h('div', 'gr-chips');
       ['', 'draft', 'sent', 'signed', 'cancelled'].forEach((s) => { const n = list().filter((c) => !s || c.status === s).length; if (s && !n) return; const b = h('button', 'gr-chip' + (state.filter === s ? ' on' : '')); b.type = 'button'; b.append((s ? t('cts_' + s) : t('gear_all')) + ' ', h('small', '', String(n))); b.onclick = () => { state.filter = s; drawList(); }; chips.appendChild(b); });
       const ps = h('select', 'gr-cond'); const o0 = h('option', '', t('ct_all_projects')); o0.value = ''; ps.appendChild(o0);

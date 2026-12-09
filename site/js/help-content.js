@@ -1,0 +1,577 @@
+// Draaiboek: the help guide (shown to admins under Admin → Help guide; later the public help section).
+// KEEP THIS UP TO DATE: every change to how the app works must update the matching article here,
+// bump `updated`, and add a line to the "What's new" section. (Rule also in CLAUDE.md.)
+// Format of `body`: a tiny Markdown — blank line = new paragraph, "## " subheading, "- " bullet, "1. " numbered step,
+// "> " tip box, "**bold**", "`Ctrl+S`" for keys and buttons.
+(function () {
+  const S = [];
+  const sec = (id, icon, title, articles) => S.push({ id, icon, title, articles });
+  const art = (id, title, updated, body) => ({ id, title, updated, body: body.trim() });
+
+  // ------------------------------------------------------------------
+  sec('start', '🚀', 'Getting started', [
+    art('account', 'Create an account and sign in', '2026-12-09', `
+Draaiboek runs in the browser on any computer, tablet or phone. There is nothing to install.
+
+1. Go to the Draaiboek website and click \`Create account\`.
+2. Fill in your name, email address and a password of at least 8 characters.
+3. Click \`Create account\`. You are signed in straight away and land on the **Overview** page.
+
+Next time, click \`Sign in\` and use the same email address and password.
+
+> Every new account gets a **14-day Pro trial**, no card needed. See "Plans, the trial and upgrading".`),
+    art('plans', 'Plans, the trial and upgrading', '2026-12-09', `
+## Free
+- Up to 3 of your own projects.
+- Every project module: script, beat board, breakdown, shot list, storyboard, schedule, call sheets, budget, cast & crew.
+- PDF, Fountain and Final Draft export.
+
+## Pro
+- Unlimited projects.
+- Share projects with your team (editors and viewers).
+- Share the crew planner, calendar links for crew, "ask to confirm" booking links.
+- Send contracts for signing.
+- Email call sheets straight from Draaiboek (when email sending is switched on).
+
+## The trial
+New accounts get 14 days of Pro features free. During the trial you can still only have 3 projects. Your plan and the days left show in the account menu (click your initial, top right) and on the Overview page.
+
+## Upgrading
+1. Click your initial in the top right corner and choose \`Upgrade to Pro\` (or click \`Upgrade\` in the trial note).
+2. Choose your plan and pay securely through PayFast.
+3. Pro switches on as soon as PayFast confirms the payment.
+
+To stop Pro, open the account menu → \`Plan\` → \`Cancel Pro\`. Pro features stop straight away and PayFast stops the subscription.`),
+    art('find-way', 'Finding your way around', '2026-12-09', `
+## The top bar
+- **Draaiboek** logo: back to the Overview page.
+- The path next to it (for example "All projects / Oom Paul") shows where you are; click a part to go back.
+- ☀️ / 🌙 switches between light and dark mode.
+- \`EN\` / \`AF\` switches the whole app between English and Afrikaans.
+- Your initial opens the account menu (plan, download data, privacy, sign out, delete account).
+
+## The menu on the left
+On the home side it has two groups:
+- **Studio**: Overview, My projects, Crew planner, Gear, Locations.
+- **Business**: Clients pipeline, Quotes & invoices, Contracts & releases, Address book, Company.
+
+Inside a project the menu lists the project's modules (Write, Plan, Shoot, Manage).
+
+Click \`« Collapse\` at the bottom (or press \`Ctrl+\\\`) to shrink the menu to icons and give the page more room. Your choice is remembered. On a phone the menu becomes a strip you can swipe sideways.
+
+## Saving
+Everything saves by itself a moment after you stop typing. The small status next to the buttons says \`Unsaved changes\` while it waits and \`Saved\` when it is safe. If you edit the same thing on two devices at once, Draaiboek warns you instead of overwriting the other change.`),
+    art('language-theme', 'Language and light / dark mode', '2026-12-09', `
+- Click \`EN\` or \`AF\` in the top bar. Every label, button and message changes language; your own text stays as you wrote it.
+- Click ☀️ or 🌙 to switch between light and dark. The first time, Draaiboek follows your device's setting.
+- Both choices are remembered on that device.`),
+    art('preview', 'Preview (demo) mode', '2026-12-09', `
+If the site is opened without its server (for example a preview link or the files opened straight from disk), Draaiboek switches to **preview mode**. A note on the Overview says so.
+
+In preview mode your work is kept in that browser only. Sharing, signing links, calendar links and payments only work on the real site.`),
+    art('account-menu', 'Your account: data, privacy and deleting', '2026-12-09', `
+Click your initial in the top right corner:
+- \`Download all my data\`: a file with all your projects and their documents.
+- \`Privacy notice\`: how Draaiboek handles personal information (POPIA).
+- \`Sign out\`.
+- \`Delete my account\`: permanently deletes your account, projects, images and files. You must type your password. This cannot be undone, so download your data first if you want to keep it.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('overview', '⌂', 'Overview (start page)', [
+    art('overview', 'What the Overview shows', '2026-12-09', `
+The Overview is the first page after signing in.
+
+- **Greeting and date**, with quick buttons for the Crew planner and \`+ New project\`.
+- **Numbers at a glance**: projects, pages written, shoot days ahead, items of gear and the money owed to you. Click a number to open that part.
+- **Getting started**: a short checklist for new accounts (create a project, write a scene, add your team, list your gear). It disappears once everything is done, or click ✕ to hide it.
+- **Recent projects**: your four most recently changed projects.
+- **Coming up**: the next three weeks, day by day. It includes shoot days from your schedules, crew and gear bookings, deadlines, gear that is due back or late, invoices due or overdue, company documents that expire, and clients to follow up. Click any line to open it.
+- **Your tools** and a **tip of the day**.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('projects', '▦', 'Projects', [
+    art('create', 'Create, edit and delete a project', '2026-12-09', `
+1. Click \`+ New project\` (Overview, My projects, or the dashed "New project" card).
+2. Give it a title, choose the type (feature, short, series episode, music video, commercial, documentary, other) and optionally write a one-sentence logline.
+3. Click \`Create\`. The project opens on the script.
+
+On **My projects**, each card has ✎ (edit title, type and logline) and 🗑 (delete). Deleting removes the project and everything in it, permanently.
+
+Use the search box and the sort menu (recently changed, title A–Z, most pages) to find projects.
+
+> The free plan allows 3 of your own projects. Projects shared with you do not count.`),
+    art('sharing', 'Share a project with your team', '2026-12-09', `
+Sharing needs Pro (or the trial).
+
+1. Open the project and click \`Share\` in the top bar.
+2. Type the person's email address, choose **Editor** (can change everything) or **Viewer** (can read and comment only) and click \`Invite\`.
+3. If email sending is switched on they get an email. Otherwise tell them to sign in (or create an account) with that exact email address; the project then appears under their projects with "Shared by …".
+
+Remove someone with \`Remove\` in the same dialog. People you shared with can leave a project themselves with \`Leave project\`.
+
+Viewers see a "View only" note and can still comment.`),
+    art('comments', 'Comments', '2026-12-09', `
+In the script, open the comments list in the side panel. Pick a scene, type in "Comment on this scene…" and click \`Comment\`. Comments can be resolved (ticked off) and reopened, and deleted by the person who wrote them. Viewers can comment too.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('script', '✎', 'Script editor', [
+    art('writing', 'Writing: line types, Enter and Tab', '2026-12-09', `
+The script is written on a real screenplay page. Every line has a type:
+
+1. **Scene heading** (\`Alt+1\`): INT. HOUSE – NIGHT
+2. **Action** (\`Alt+2\`)
+3. **Character** (\`Alt+3\`)
+4. **Parenthetical** (\`Alt+4\`)
+5. **Dialogue** (\`Alt+5\`)
+6. **Transition** (\`Alt+6\`): CUT TO:
+7. **Shot** (\`Alt+7\`)
+
+\`Ctrl+1\`…\`Ctrl+7\` also work. Or click a type in the Tools panel.
+
+- \`Enter\` starts the next logical line (after a character comes dialogue, after dialogue a new character, and so on). An empty line + \`Enter\` drops back to Action.
+- \`Tab\` switches the type of the current line.
+- \`Shift+Enter\` makes a line break inside a line.
+- Typing INT. or EXT. at the start of a line turns it into a scene heading.
+
+Each scene gets a permanent number and identity, which the breakdown, shot list and schedule use, so they stay linked even when scenes move.`),
+    art('panels', 'The side panels: scenes, characters, comments and tools', '2026-12-09', `
+- **Left panel**: the list of scenes (click one to jump there), characters, and comments. Collapse it with \`Alt+[\`.
+- **Right panel (Tools)**: line types, undo/redo, find & replace, go to scene, zoom, focus and typewriter mode, revision changes, session words and goal. Each section can be folded open or closed by clicking its title, and the whole panel can be hidden with \`Alt+\\\`. Your layout is remembered.
+- The page count, scene count and estimated screen time update as you type.`),
+    art('find', 'Find, replace and go to a scene', '2026-12-09', `
+- \`Ctrl+F\` opens Find. Matches are highlighted on the page; \`F3\` / \`Shift+F3\` go to the next / previous one. Tick "Match case" if needed.
+- \`Ctrl+H\` opens Replace: \`Replace\` changes the current match, \`Replace all\` changes every match.
+- \`Ctrl+G\` goes to a scene by number.
+- \`Esc\` closes Find.`),
+    art('view', 'Zoom, focus mode and typewriter mode', '2026-12-09', `
+- Zoom in / out with \`Alt+=\` / \`Alt+-\`, or \`Alt+0\` to fit the page to the window.
+- **Focus mode** (\`Ctrl+Shift+F\`) hides everything except the page. \`Esc\` brings everything back.
+- **Typewriter mode** (\`Alt+Y\`) keeps the line you are typing in the middle of the screen.`),
+    art('revisions', 'Revisions and tracking changes', '2026-12-09', `
+When a draft goes out and you start rewriting, start a new revision so changes can be tracked.
+
+1. Click \`Start next revision\` in the Tools panel (or press \`Alt+R\`). Revisions follow the industry colours (blue, pink, yellow, green…).
+2. Every line you change from then on gets a * in the margin.
+3. \`Alt+M\` shows or hides the marks; \`Alt+↑\` / \`Alt+↓\` jump to the previous / next changed line. The panel shows how many lines changed.
+
+The **breakdown** knows about revisions too: scenes changed in this revision get a "Rev" badge there, so you can check their breakdown.`),
+    art('session', 'Session words and a writing goal', '2026-12-09', `
+The Tools panel shows the words written in this session, pages and estimated screen time. Fill in a goal (number of words) and it tells you when you reach it.`),
+    art('title-page', 'Title page', '2026-12-09', `
+Click \`Title page\` to fill in the title, "Written by" credit, contact details and draft information. It is printed as the first page of the PDF.`),
+    art('import-export', 'Import and export (Fountain, Final Draft, PDF)', '2026-12-09', `
+Click \`Import / Export ▾\` at the top of the script.
+
+- **Import**: choose a Fountain (.fountain, .txt) or Final Draft (.fdx) file. It replaces the current script (you are asked first).
+- **Export PDF**: an industry-format PDF through your browser's print window (choose "Save as PDF").
+- **Export Fountain**: plain-text screenplay format, opens in most screenwriting apps.
+- **Export Final Draft (.fdx)**: opens in Final Draft.`),
+    art('shortcuts', 'Keyboard shortcuts (and changing them)', '2026-12-09', `
+Press \`Ctrl+/\` (or click \`All shortcuts\`) to see every shortcut.
+
+To change one: click it, press the new keys, done. \`Esc\` cancels. \`Back to standard\` resets one, \`Reset all to standard\` resets them all. Some keys are kept by the browser or the system and cannot be used.
+
+Your shortcuts are saved to your account, so they follow you to any device.
+
+> On a Mac use ⌘ for Ctrl and ⌥ (Option) for Alt.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('beats', '▤', 'Beat board', [
+    art('basics', 'Plan the story on cards', '2026-12-09', `
+The beat board (under Write in a project) is for planning before or while you write.
+
+1. Start from a template: blank, three acts, Save the Cat, hero's journey or TV episode. It makes the columns (and colours).
+2. Add cards to a column with \`+\`, and drag cards between columns or up and down.
+3. Click a card to open it.
+
+## Columns
+Click a column's ⋯ menu to rename it, choose its colour (cards take that colour unless they have their own), move it, send the whole column to the script, or delete it. \`Column\` (top bar) adds one. Each column shows its page total.`),
+    art('cards', 'What you can fill in on a card', '2026-12-09', `
+- **Title**, scene heading and **what happens**.
+- **Conflict**: who is up against whom.
+- **Emotional value** from −5 (low point) to +5 (high point). If a scene leaves the charge where the previous one left it, the card shows "=" as a warning (every scene should shift something).
+- **Mood** (tense, hopeful, funny…), **characters** in the scene, **story thread** (A, B, C, renameable) and **status** (idea → outlined → drafted → done).
+- **Page estimate**, private **notes** and a card colour.`),
+    art('story', 'Story details, threads and page target', '2026-12-09', `
+Click \`★ Story\` to write the logline, theme, what the hero wants vs needs, the antagonist, genre and the target page count. Edit the story threads (names and colours) here too.
+
+The top bar shows the total pages of all cards against your target.`),
+    art('views', 'Board, Outline and Arc views; filters', '2026-12-09', `
+- **Board**: columns of cards.
+- **Outline**: everything as a readable list, with logline and theme at the top.
+- **Arc**: a graph of the emotional ups and downs across the board, with the highest and lowest points, the biggest turn and how many scenes are flat.
+
+The filter bar (search, character, thread, mood) dims cards that don't match.`),
+    art('to-script', 'From cards to script and back', '2026-12-09', `
+- Click \`To script\` on a card to add it to the script as a scene, in the right place. The card is linked and moves to "Drafted". \`Send all to script\` sends every unlinked card, and a column's ⋯ menu can send just that column.
+- \`Scenes from script\` makes cards for scenes that are in the script but not on the board yet.
+- "Open in script" on a linked card jumps to that scene in the editor.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('breakdown', '⚑', 'Breakdown', [
+    art('tagging', 'Break a script down', '2026-12-09', `
+1. Open **Breakdown**. The scenes from the script are listed with their set, int/ext, day/night and length.
+2. Pick a scene. Select words in the scene text and choose a category from "Tag as…": cast, extras, stunts, props, wardrobe, makeup, vehicles, animals, set dressing, special effects, visual effects, sound, music, equipment or notes.
+3. Or type in a category's "Add…" box.
+4. Write a one-line synopsis for each scene.
+
+Characters who speak are added to Cast automatically. Scenes without tags show "to do".
+
+Click \`Breakdown sheet\` to print one sheet per scene.
+
+> Name an Equipment or Vehicles tag exactly like an item in your Gear list and the crew planner books it automatically on that scene's shoot days.`),
+    art('revisions', 'What happens when the script changes', '2026-12-09', `
+- Tags stay with their scene, even when scenes move.
+- If a tagged word disappears from the scene text, the tag is flagged ⚠. Remove it (×) or click "Keep it anyway".
+- Scenes changed in the current revision get a **Rev** badge; tick "Only revised scenes" to see just those.
+- If a scene is deleted from the script, its breakdown is kept under "Omitted scenes" until you remove it.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('shots', '🎞', 'Shot list and storyboard', [
+    art('shots', 'Shot list', '2026-12-09', `
+For each scene, \`Add shot\` and describe what we see (size, angle, movement, lens, notes). Reorder with the arrows. The total shows the number of shots and an estimate of shooting time. Scenes that left the script are kept in a separate list.`),
+    art('storyboard', 'Storyboard', '2026-12-09', `
+The storyboard uses the same shots. No drawing needed: add an image to each frame from a recce photo, a reference still or a screenshot. Drop or paste an image onto a frame, or click \`Add image\`. Replace or remove images any time. Images are shrunk in the browser before upload.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('schedule', '📅', 'Schedule', [
+    art('days', 'Build the shooting schedule', '2026-12-09', `
+1. Click \`Add shoot day\` and set its date and call time.
+2. Drag scenes from **Unscheduled** onto a day, and between days to reorder.
+3. Add banners (lunch, company move) with \`Add banner\`.
+
+\`Auto-schedule\` puts every unscheduled scene into new days, grouped by location, at about the number of pages per day you choose.
+
+The summary shows the number of shoot days and how many scenes are scheduled. Delete a day and its scenes go back to Unscheduled.`),
+    art('dood', 'Cast IDs and day out of days', '2026-12-09', `
+Cast get numbers (cast IDs) used on the schedule and call sheets. The **Day out of days** shows for each actor when they start (SW), work (W), finish (WF), or do all three on one day (SWF). Print the shooting schedule as a PDF.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('callsheets', '📣', 'Call sheets', [
+    art('build', 'Make and send call sheets', '2026-12-09', `
+Call sheets build themselves from the schedule: one per shoot day.
+
+1. Fill in the production details once (company, producer, director, 1st AD, production phone).
+2. Per day: crew call, shooting call, estimated wrap, location, address, parking, nearest hospital, weather, sunrise / sunset and notes.
+3. Cast in that day's scenes are listed: fill in pick-up, makeup and on-set times.
+4. Crew: \`Use crew from Cast & crew\` or \`Add crew member\` with role, name, phone and call time.
+5. Print to PDF, or \`Email call sheet\` to people in Cast & crew who have an email address (choose who, edit the subject and message).
+
+If email sending isn't switched on, \`Open in my email app\` prepares the email in your own program.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('budget', 'R', 'Budget', [
+    art('budget', 'Estimates, actuals and the top sheet', '2026-12-09', `
+- Sections are grouped above the line, below the line, post-production and other. Add sections and lines; each line has an item, quantity, unit (day, week, flat, item) and rate.
+- Fill in **actuals** as the money goes out; the over / under column shows the difference.
+- Set the **contingency** percentage; the grand total includes it.
+- \`Add cast & crew costs\` adds or updates lines from the rates in Cast & crew and the days in the schedule (lines filled this way are marked "From Cast & crew").
+- Print the **top sheet**.
+
+Consumables used on a project (Gear → Who has what → By project → \`Add to budget\`) land in an "Expendables" section. A planner job turned into a project brings its crew costs along.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('contacts', '☺', 'Cast & crew (per project)', [
+    art('contacts', 'The project\'s people list', '2026-12-09', `
+One list per project for cast, crew, extras, locations and suppliers, with role, character, email, phone, rate and notes. Call sheets, the budget and the crew planner read from it. "Still to cast" lists speaking characters without an actor.
+
+Only add people who agreed to it; their details stay private to your account.
+
+> Add people from your company-wide **Address book** with one click instead of typing them again.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('planner', '▤', 'Crew planner', [
+    art('basics', 'How the planner works', '2026-12-09', `
+The crew planner shows who works when, across all your projects and planner-only jobs.
+
+- **Solid blocks** come from shoot days in your schedules (people in that project's Cast & crew). **Striped blocks** are bookings you made in the planner.
+- Zoom between days, weeks and months, switch between the People and Projects views, filter by project, and click \`Today\` to jump back to today.
+- Weekends and South African public holidays are shaded (a holiday on Sunday is also off on Monday).
+- Clashes (someone booked twice, more gear out than you have, or booked on a day they don't work) are flagged; the header counts them.`),
+    art('booking', 'Book someone', '2026-12-09', `
+1. Drag across a person's row to book them for one or more days (or click a day).
+2. Choose the project or planner job (or make a new job), the status, hours (leave empty for a full day) and a task.
+3. Drag a booking to move it, or drag its edge to make it longer or shorter. Click it to edit or delete.
+
+## Status
+- **1st pencil / 2nd pencil**: provisional.
+- **Confirmed**.
+- **Declined**: kept for the record but not counted.`),
+    art('confirm', 'Ask crew to confirm a booking', '2026-12-09', `
+Pro / trial.
+
+1. Click a booking → \`Ask to confirm\`.
+2. Send the link by email (if switched on), \`Copy link\`, or \`WhatsApp\`.
+3. They open it on their phone, see the job and dates and tap Accept or Decline (with an optional note). No account needed.
+4. The booking updates by itself, and you are emailed if email sending is on.`),
+    art('team', 'Your team: rates, hours, working days and skills', '2026-12-09', `
+Click \`Team\` to list your regular crew, editors and freelancers. They always appear in the planner, even without bookings.
+
+For each person: name, role, email, phone, hours per day (capacity), rate (per day or per hour), skills / tags (used by "Who's free?"), working days (bookings outside them are flagged) and whether they **can see the planner**.
+
+\`Calendar & phone\` gives each person:
+- a private **calendar link** for Google Calendar, Apple Calendar or Outlook (pencils show as tentative, declined bookings are left out), and
+- a **phone schedule** link: a simple page with their upcoming bookings and deadlines.
+\`Make a new link\` stops the old one working.`),
+    art('jobs', 'Planner jobs, deadlines and turning a job into a project', '2026-12-09', `
+- **Planner jobs** are small jobs that don't need a full project (an edit, a corporate shoot). Give them a name, client and colour.
+- \`Turn into full project\` makes a normal Draaiboek project from a job, moves its bookings over and adds its crew costs to the budget.
+- **Deadlines**: add a delivery, review or other deadline to a project or job. They show in the header, on the row and on the Overview.`),
+    art('tools', 'Who\'s free, repeat bookings, copying a week', '2026-12-09', `
+- \`Who's free?\`: type a role or skill (e.g. Gaffer) and dates. Each match shows free, partly booked, booked or not a working day, with a \`Book\` button. Tick "Include gear & rooms" to search gear too.
+- **Repeat**: when making a booking, repeat it every 1, 2 or 4 weeks. All bookings in a series can be deleted together.
+- **Copy a week's bookings**: copy one week's bookings to another week (respects the project filter).`),
+    art('gear', 'Gear and rooms in the planner', '2026-12-09', `
+Gear and rooms appear as rows under "Gear & rooms". Drag along a row to book an item, choose how many and for which project or job. Booking more than you have is a clash.
+
+Items named exactly like a breakdown Equipment or Vehicles tag are booked automatically on that scene's shoot days.
+
+\`🎥 Gear\` opens a quick list; the full stock list (values, serial numbers, condition, check-outs) is on the **Gear** page.`),
+    art('reports', 'Costs and reports', '2026-12-09', `
+Click \`Costs\` to see rates and costs on bookings. \`Reports\` shows, per month:
+- **Costs** per person and job (confirmed to pay vs still pencilled), with a "paid" tick per person.
+- **Hours per person** and **hours per job**.
+
+Manual bookings bill working days only (not weekends or public holidays); shoot days count every day. Export as PDF or Excel.`),
+    art('sharing', 'Share the planner with your team', '2026-12-09', `
+Pro / trial. In \`Team\`, tick "Can see planner" for people (they need an email address). They sign in with that address and find your planner under **Team schedules** in the left menu. They see a view-only copy that updates whenever you open the planner, starting on their own schedule.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('gear', '🎥', 'Gear', [
+    art('stock', 'Your stock list', '2026-12-09', `
+The **Gear** page (Studio menu) is your equipment list. The crew planner books from the same list, so nothing is typed twice.
+
+1. Click \`+ Add item\`. Fill in the name, type (camera, lens, lighting, grip, sound, vehicle, room, other), how many, rental per day, replacement value each, serial number, where it is kept, condition (good / check before use / needs repair / out of service), own or hired (and from whom) and notes.
+2. Or \`Paste a list\`: copy rows from Excel or Google Sheets (name, how many, rental per day, value, serial number) and paste. The type is guessed from the name; items already on the list are skipped.
+
+The **Stock** tab groups items by type and shows for each one what is free today, who has it and when it is next booked. Filter by type, condition or search. The numbers at the top show items in stock, total replacement value, what is checked out (and late), consumables running low and items that need attention.
+
+\`Excel\` downloads everything (stock, check-outs, consumables, activity, kits); \`Print / PDF\` prints the tab you are on.`),
+    art('checkout', 'Check out and check in', '2026-12-09', `
+1. Click ↗ on an item (or \`↗ Check out\` at the top).
+2. Choose the item or a kit, who takes it, how many, the project or job (suggested from that day's booking), when it goes out and when it is due back.
+3. Click \`Check out\`.
+
+Items past their due date are flagged red on the Gear page and the Overview.
+
+To check in: **Who has what** → \`↙ Check in\` (or \`Check in all\` for everything a person has). Set the date it came back, and optionally a new condition (e.g. needs repair) with a note, which is added to the item's notes. Each item keeps a check-out history.`),
+    art('who', 'Who has what', '2026-12-09', `
+- **By crew member**: a card per person with everything they have, due dates and late items, plus a list of recent returns.
+- **By project**: per project or job, what is out now, what is booked, and which consumables were used and what they cost. \`Add to budget\` writes those costs into the project's budget (Expendables).`),
+    art('availability', 'Availability strip', '2026-12-09', `
+A grid of the next 14 or 28 days (use ‹ › to move) showing how many of each item, and how many complete kits, are free each day. Green = all free, amber = some, pink = none, red = double-booked, grey = out of service. Hover over a day to see who has it; click a day to book it.
+
+A planner booking, an automatic breakdown booking and a check-out for the same project on the same day count as one set of gear, not three.`),
+    art('consumables', 'Consumables (tape, batteries, drives…)', '2026-12-09', `
+Things that get used up are kept on the **Consumables** tab.
+
+1. \`+ Add consumable\` (or tap a quick-add idea): name, how it is counted (rolls, packs, each), how many on hand, "warn me below", cost per unit, where it is kept and where you buy it.
+2. **−** logs what was used, for which project or job. **+** logs a restock (and can update the cost).
+3. Items at or below their minimum show "Running low" (and "None left"), on the tab and in the numbers at the top.
+
+Recent activity lists every use and restock.`),
+    art('kits', 'Kits', '2026-12-09', `
+Group gear that always goes out together (e.g. "Interview kit": camera, two lenses, lights, mics).
+
+1. **Kits** tab → \`+ New kit\`. Name it, tick the items and how many of each.
+2. Each kit card shows whether a complete kit is ready today and which item is short.
+3. \`Check out kit\` or \`Book kit\` does the whole kit in one go.`),
+    art('book', 'Booking gear from the Gear page', '2026-12-09', `
+Click ▤ on an item, \`Book kit\`, or a day on the availability strip. Choose the project or job, status, how many and the dates. It warns if not enough is free. The booking is a normal crew planner booking.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('locations', '📍', 'Locations', [
+    art('library', 'Your locations library', '2026-12-09', `
+1. Click \`+ Add location\`.
+2. Add photos (they are shrunk before upload; ★ sets the cover photo), the name, type, status (idea / scouted / approved / not available), address, area, GPS, contact (from your address book or typed), fee per day or flat, tags and notes.
+3. Fill in the practical details: permits, parking, power, toilets, noise, light (sun direction, windows) and access (hours, gate code, keys).
+
+Search and filter by type or status. Each card shows the cover photo, status, fee and which projects use it.`),
+    art('scripts', 'Locations from your scripts', '2026-12-09', `
+\`Add … from your scripts\` (shown when the library is empty) offers the places in your scene headings (e.g. "OUPA SE PLAAS" from "EXT. OUPA SE PLAAS – DAG") as new ideas.
+
+A location's "In your scripts" list shows projects whose scene headings use its name. Add other names it goes by in the scripts under **Tags** (comma between) so they match too.`),
+    art('use', 'Using a location', '2026-12-09', `
+Open a location for:
+- \`Map\`: opens Google Maps at the GPS or address.
+- \`Add to a project\`: adds it to that project's Cast & crew under Locations (with address, contact and parking notes), ready for call sheets.
+- \`Location agreement\`: opens Contracts. In a location agreement, typing the location's name fills in its address.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('pipeline', '◎', 'Clients pipeline', [
+    art('deals', 'Track deals from enquiry to won', '2026-12-09', `
+Every enquiry, pitch or quote is a **deal** on a board: Lead → Pitched → Quoted → Negotiating → Won / Lost.
+
+1. \`+ New deal\` (or \`Add\` in a column). Fill in the deal name, client (from your address book, or make a new one), value, chance %, expected decision date, follow-up date, next step, where it came from and notes.
+2. Drag a card to the next column as it moves along. Each move is logged; add your own notes to the activity log ("called, sent deck…").
+3. The chance % follows the column (10 / 25 / 50 / 75 %) unless you type your own.
+
+The numbers at the top: open pipeline value, the weighted forecast (value × chance), won this year, win rate this year and follow-ups due. Due follow-ups also show on the Overview.`),
+    art('won', 'Quotes, winning and losing', '2026-12-09', `
+- Open a deal → \`Make a quote\`: a new quote opens with the client and title filled in, linked to the deal (the card shows its number).
+- Drag a deal to **Won**: Draaiboek offers to make the project straight away.
+- Drag a deal to **Lost**: note why (price, timing…), so you can spot patterns.`),
+    art('clients', 'Clients view', '2026-12-09', `
+The **Clients** tab lists every client with their number of deals, open and won value, how much you invoiced them and what they still owe. Click a client to see their deals on the board; ＋ adds a deal for them.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('invoices', '🧾', 'Quotes & invoices', [
+    art('setup', 'Before your first quote', '2026-12-09', `
+1. Fill in your company details, logo and banking details on the **Company** page; they print on every quote and invoice.
+2. Click \`⚙ Settings\`: VAT registered (adds VAT to new documents), VAT %, payment terms (days), how long quotes are valid, number prefixes and next numbers (e.g. INV-0001), and standard notes for quotes and invoices.`),
+    art('make', 'Make a quote or invoice', '2026-12-09', `
+1. \`+ New quote\` or \`+ New invoice\`.
+2. Choose the client (from the address book, or \`＋ New client\`; it is saved in the address book too), the project or job, a reference, the date and the due / valid-until date.
+3. Add lines: description, quantity, unit (day, hour, week, item, flat, km) and rate. Add headings to group lines (e.g. Pre-production, Crew). Reorder with ↑ ↓.
+4. Or \`Fill from…\`: lines from the **project's budget** (lines with a rate) or from **crew and gear booked in the planner** (working days × rate; public holidays skipped). Check the quantities and rates afterwards.
+5. Optional discount % and VAT. Totals, VAT and balance are worked out for you.
+6. Write notes and terms.
+
+Everything saves by itself.`),
+    art('send', 'PDF, email and statuses', '2026-12-09', `
+- \`PDF\` prints a proper document with your logo, details, the client's details and VAT number, the lines, totals and (on invoices) your banking details with the invoice number as payment reference. It says **TAX INVOICE** when VAT is on and your VAT number is filled in.
+- \`Email\` opens your email app with a ready-written message to the client. Attach the PDF yourself.
+- \`Mark as sent\` when it has gone out.
+
+Quotes: Draft → Sent → Accepted / Declined (Expired after the valid-until date). \`Turn into invoice\` copies every line into a new invoice.
+
+Invoices: Draft → Sent → Part paid → Paid; Overdue after the due date.`),
+    art('payments', 'Payments, cancelling and copies', '2026-12-09', `
+- \`＋ Record payment\`: amount and date (part payments are fine). When the balance reaches zero the invoice marks itself Paid.
+- Payments are listed on the invoice and can be removed.
+- ⋯ menu: \`Duplicate\`, \`Back to draft\` (to edit a paid invoice), \`Cancel invoice\` (keeps the number, best practice for sent invoices) and \`Delete\`.
+
+The numbers at the top: owed to you, overdue, paid this month and the value of open quotes.
+
+> Have your bookkeeper glance at your first invoice to make sure it meets SARS's tax invoice requirements for your business.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('contracts', '✍', 'Contracts & releases', [
+    art('make', 'Make a contract from a template', '2026-12-09', `
+1. \`+ New contract\` and pick a template: crew deal memo, talent release, location agreement, extras release or NDA (or one of your own templates).
+2. Choose the language (English or Afrikaans), the project, and the person (from the address book, or type the name, email and phone).
+3. Fill in the details the template needs (role, fee, dates, payment days, location, address or purpose). The contract text fills itself in as you type.
+4. Edit the text directly if you need to. \`Rebuild from template\` throws your edits away and fills the template in again.
+
+⋯ → \`Save as my template\` saves the current text as a reusable template (names, fees and dates become fill-in fields again).
+
+> The templates are a plain-language starting point, not legal advice. Have a lawyer check the versions you use, especially for big jobs, minors or anything unusual.`),
+    art('sign', 'Send for signing (on a phone)', '2026-12-09', `
+Pro / trial. Your company details must be filled in first.
+
+1. Click \`✍ Send for signing\`. If the person has an email address and email sending is switched on, the link is emailed; otherwise use \`Copy link\`, \`WhatsApp\` or \`Email\`.
+2. They open the link on any phone or computer, read the document (they must scroll to the end), tick "I agree" and the POPIA consent, type their name and sign with a finger or mouse. No account or app needed.
+3. The status updates by itself: Sent → Opened → Signed. You are emailed when they sign (if email sending is on).
+
+Changed the text after sending? \`Resend link\`: the old link stops working and they sign the new version. ⋯ → \`Cancel the signing link\` stops it altogether.
+
+Once signed, the text is locked.`),
+    art('pdf', 'Countersign and the signed PDF', '2026-12-09', `
+- \`Sign for the company\` lets you sign in the app too, so the PDF carries both signatures.
+- \`PDF\` prints the contract with your logo, the text exactly as signed, both signatures and an audit line: who signed, when, when it was opened, their IP address and a SHA-256 "fingerprint" of the text. The fingerprint proves the signed text was not changed afterwards.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('people', '☎', 'Address book', [
+    art('people', 'Everyone you work with', '2026-12-09', `
+One company-wide list of crew, cast, clients, suppliers and others.
+
+1. \`+ Add person\`: name, type, company, role, skills and kit (comma between), phone, email, rate and per day / hour / flat, and notes. For clients and suppliers also the VAT number and address (used on invoices). Tick ★ Favourite to pin people.
+2. Or \`Import\`: picks up everyone in your crew planner team and your projects' Cast & crew lists who isn't in the address book yet; untick anyone you don't want.
+
+Search, filter by type and sort (name, type, favourites first). Each row has 📞 call, 💬 WhatsApp (South African numbers like 082… are converted automatically) and ✉ email.
+
+Open a person to see the projects they worked on, their planner bookings and (for clients) what you invoiced them, and to:
+- \`Add to a project\`'s Cast & crew,
+- \`Add to planner team\`,
+- \`New quote\` (clients).
+
+\`Excel\` downloads the whole address book.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('company', '🏢', 'Company', [
+    art('details', 'Company details and logo', '2026-12-09', `
+Click \`✎ Edit\` on Company details: registered name, trading name, registration number, VAT number, address, phone, email, website and banking details (bank, account holder, account number, branch code, account type). Click the logo box to upload your logo.
+
+These appear on quotes, invoices and contracts. Banking details only appear on invoices.`),
+    art('documents', 'Company documents and expiry warnings', '2026-12-09', `
+Keep the documents clients ask for in one place: tax compliance status (SARS), B-BBEE certificate or affidavit, COIDA letter of good standing, Central Supplier Database (CSD) report, CIPC registration, VAT and UIF registration, public liability and equipment insurance, bank confirmation letter, or anything else.
+
+1. Click a chip under "Usually asked for" (or \`+ Add document\`).
+2. Fill in the number or PIN, the issue date and the expiry date. Each type shows a hint (where to get it, how long it is valid).
+3. \`Upload file\`: a PDF or photo up to 10 MB. Files are private to your account.
+
+Documents are sorted with expired ones first. Anything expiring within 30 days is flagged here, in the numbers at the top and on the Overview. Click 👁 to open a file, ⇪ to replace it.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('admin', '⚙', 'Admin (owner only)', [
+    art('accounts', 'Accounts and plans', '2026-12-09', `
+Only the owner (OWNER_EMAIL) and admins (ADMIN_EMAILS) see Admin; everyone else gets "not found".
+
+The **Accounts** tab shows numbers at a glance (users, paying, gifted, trials, sign-ups, active users, projects, planners, requests), a setup checklist (owner set, payments, email sending, file storage) and every account. Search accounts and, per account: give Pro as a gift, remove Pro, extend a trial or end a trial. People who pay through PayFast can't be downgraded here.`),
+    art('test-site', 'The test site', '2026-12-09', `
+The test site (draaiboek-dev) has its own database and files and a striped "TEST SITE" banner. New features appear there first. Try them with your own account, then merge the pull request on GitHub; Cloudflare puts it on the live site automatically.`),
+    art('help', 'This help guide', '2026-12-09', `
+The **Help guide** tab collects how to use every part of Draaiboek. It is updated with every change and will become the public help section. Search it, jump between sections, or \`Print / PDF\` the whole guide.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('trouble', '🛟', 'Troubleshooting', [
+    art('faq', 'Common questions', '2026-12-09', `
+## "Unsaved changes" doesn't go away
+You may be offline. Keep the page open; it saves as soon as the connection is back.
+
+## "The server is having a moment"
+Usually the site is being updated. Wait a few seconds and click \`Try again\`.
+
+## Someone else changed it
+If the same document was changed on another device or by a teammate, Draaiboek shows the newest version instead of overwriting their work.
+
+## A shortcut doesn't work
+Some keys are taken by the browser or your system (especially Ctrl+1…7 on some browsers; Alt+1…7 always work). Change it with \`Ctrl+/\`. On a Mac use ⌘ and ⌥.
+
+## Emails don't arrive
+Email sending must be switched on by the site owner (see the setup checklist in Admin). Until then use "Open in my email app", "Copy link" or WhatsApp.
+
+## Links (signing, confirm, calendar) stopped working
+A link stops working when a new one is made, when it is cancelled, or (for sharing and calendars) when the owner's Pro or trial ends.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('new', '✨', "What's new", [
+    art('log', 'Changes, newest first', '2026-12-09', `
+## 9 December 2026
+- Clients pipeline, Contracts & releases (signing on a phone with POPIA consent and an audit trail) and a Locations library.
+- Quotes & invoices, Address book and Company (details, logo, banking, documents with expiry warnings).
+- Gear: check out / check in, who has what, availability strip, consumables and kits.
+- Admin: this help guide.
+- Fixed: Cast & crew's "New person" button showed "New contract".
+
+## 8 December 2026
+- Home side redesigned: menu on the left with Overview, My projects, Crew planner and Gear.
+- Beat board: column colours, emotional value and Arc view, conflict, mood, characters, story threads, status, page estimates, Story details and filters.
+- Beat board added; breakdown follows revisions (⚠ changed tags, Rev badges, omitted scenes, to do).
+- Light / dark mode, customisable shortcuts, collapsible scenes list.
+- Script writing tools panel; collapsible menus.`),
+  ]);
+
+  window.HelpGuide = { sections: S, updated: S.flatMap((s) => s.articles.map((a) => a.updated)).sort().pop() };
+})();

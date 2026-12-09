@@ -1431,3 +1431,29 @@ table.bk-lines { width: 100%; border-collapse: collapse; font-size: 13px; }
 .lo-details { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)) !important; }
 .pp-board { grid-template-columns: repeat(6, minmax(150px, 1fr)); }
 .ov-stat b { white-space: nowrap; }
+
+/* ---------- Admin: help guide ---------- */
+.adm-tabs { margin: 6px 0 14px; }
+.hg-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+.hg-top p { margin: 0 0 2px; max-width: 640px; }
+.hg-cols { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 16px; align-items: start; }
+.hg-toc { position: sticky; top: 10px; display: flex; flex-direction: column; gap: 2px; max-height: calc(100vh - 120px); overflow: auto; }
+.hg-sec { display: flex; align-items: center; gap: 8px; background: none; border: 0; border-radius: 8px; padding: 7px 9px; color: var(--muted); font: 500 13px Inter, sans-serif; text-align: left; cursor: pointer; }
+.hg-sec:hover { background: var(--panel2); color: var(--text); }
+.hg-sec.on { background: rgba(99, 102, 241, .16); color: var(--text); }
+.hg-sec span:nth-child(2) { flex: 1; }
+.hg-sec small { font-size: 11px; color: var(--muted); }
+.hg-ic { width: 20px; text-align: center; }
+.hg-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.hg-h { margin: 0 0 2px; font-size: 18px; }
+.hg-art { scroll-margin-top: 12px; }
+.hg-arthead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.hg-arthead h3 { margin: 0; font-size: 15px; }
+.hg-body { font-size: 13.5px; line-height: 1.6; }
+.hg-body p { margin: 6px 0; }
+.hg-body h4 { margin: 12px 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.hg-body ul, .hg-body ol { margin: 6px 0; padding-left: 22px; }
+.hg-body li { margin: 3px 0; }
+.hg-body kbd { font: 600 12px Inter, sans-serif; background: var(--panel2); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; white-space: nowrap; }
+.hg-tip { border-left: 3px solid var(--accent); background: rgba(99, 102, 241, .08); border-radius: 0 8px 8px 0; padding: 8px 12px; margin: 8px 0; }
+@media (max-width: 860px) { .hg-cols { grid-template-columns: 1fr; } .hg-toc { position: static; flex-direction: row; overflow-x: auto; max-height: none; } .hg-sec small { display: none; } }
