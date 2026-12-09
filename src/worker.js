@@ -12,7 +12,7 @@ const COOKIE = 'draaiboek_session';
 const MAX_DOC_BYTES = 2_000_000; // ~2 MB of JSON per document (a feature script is ~150 KB)
 export const DOC_KINDS = new Set(['script', 'beats', 'breakdown', 'shots', 'storyboard', 'schedule', 'callsheets', 'budget', 'contacts']);
 // Images live in the R2 bucket bound as FILES, under p<projectId>/<random name>
-export const USER_DOC_KINDS = new Set(['planner', 'prefs']); // prefs: personal settings such as keyboard shortcuts
+export const USER_DOC_KINDS = new Set(['planner', 'prefs', 'books', 'people', 'company']); // prefs: shortcuts; books: quotes + invoices; people: address book; company: company details + documents
 const MAIL_MAX_RECIPIENTS = 60;
 const MAIL_PER_DAY = 150;
 export const PROJECT_KINDS = new Set(['feature', 'short', 'episode', 'music_video', 'commercial', 'documentary', 'other']);
@@ -207,11 +207,38 @@ async function files(request, env, projectId, name, del, post) {
   return new Response(obj.body, { headers: { 'Content-Type': (obj.httpMetadata && obj.httpMetadata.contentType) || 'image/jpeg', 'Cache-Control': 'private, max-age=31536000, immutable' } });
 }
 
-async function deleteProjectFiles(env, projectId) {
+// Company files (certificates, letters, logo): PDFs or images, private to the account that uploaded them. Keys u<userId>/<random>.<ext>
+const USER_FILE_TYPES = { ...IMAGE_TYPES, 'application/pdf': 'pdf' };
+const MAX_USER_FILE_BYTES = 10_000_000;
+async function userFiles(request, env, name, del, post) {
+  const u = await getUser(request, env.DB);
+  if (!u) return fail('signed_out', 401);
+  if (!env.FILES) return fail('storage_unavailable', 503);
+  if (!name) {
+    if (!post) return fail('not_found', 404);
+    const type = (request.headers.get('Content-Type') || '').split(';')[0].trim();
+    if (!USER_FILE_TYPES[type]) return fail('bad_file', 415);
+    const bytes = await request.arrayBuffer();
+    if (!bytes.byteLength) return fail('bad_file', 400);
+    if (bytes.byteLength > MAX_USER_FILE_BYTES) return fail('too_large', 413);
+    const file = hex(crypto.getRandomValues(new Uint8Array(12))) + '.' + USER_FILE_TYPES[type];
+    await env.FILES.put(`u${u.id}/${file}`, bytes, { httpMetadata: { contentType: type } });
+    return json({ name: file, size: bytes.byteLength });
+  }
+  const key = `u${u.id}/${name}`;
+  if (del && post) { await env.FILES.delete(key); return json({ ok: true }); }
+  if (post) return fail('not_found', 404);
+  const obj = await env.FILES.get(key);
+  if (!obj) return fail('not_found', 404);
+  return new Response(obj.body, { headers: { 'Content-Type': (obj.httpMetadata && obj.httpMetadata.contentType) || 'application/octet-stream', 'Content-Disposition': 'inline', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=31536000, immutable' } });
+}
+
+async function deleteProjectFiles(env, projectId) { return deleteFiles(env, `p${projectId}/`); }
+async function deleteFiles(env, prefix) {
   if (!env.FILES) return;
   let cursor;
   do {
-    const list = await env.FILES.list({ prefix: `p${projectId}/`, cursor });
+    const list = await env.FILES.list({ prefix, cursor });
     const keys = list.objects.map((o) => o.key);
     if (keys.length) await env.FILES.delete(keys);
     cursor = list.truncated ? list.cursor : undefined;
@@ -349,6 +376,8 @@ async function api(request, env, url) {
   // Images (storyboard frames) are raw bytes, not JSON, so they are handled before the JSON body is read
   const fm = path.match(/^\/api\/projects\/(\d+)\/files(?:\/([a-z0-9]{8,40}\.(?:jpg|png|webp))(\/delete)?)?$/);
   if (fm) return files(request, env, Number(fm[1]), fm[2], !!fm[3], post);
+  const uf = path.match(/^\/api\/me\/files(?:\/([a-z0-9]{8,40}\.(?:jpg|png|webp|pdf))(\/delete)?)?$/);
+  if (uf) return userFiles(request, env, uf[1], !!uf[2], post);
 
   let body = {};
   if (post) {
@@ -462,6 +491,7 @@ async function api(request, env, url) {
       await db.prepare('DELETE FROM comments WHERE project_id = ?').bind(id).run();
       try { await deleteProjectFiles(env, id); } catch (e) { /* keep going */ }
     }
+    try { await deleteFiles(env, `u${u.id}/`); } catch (e) { /* keep going */ }
     await db.batch([
       db.prepare('DELETE FROM projects WHERE user_id = ?').bind(u.id),
       db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(u.id),

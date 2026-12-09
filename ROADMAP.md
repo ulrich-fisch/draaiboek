@@ -94,3 +94,5 @@
 - [x] Beat board writer aids: column colours, emotional value + arc view, conflict, mood, characters, story threads, status, page estimates vs target, story dialog (logline, theme, want/need), filters
 - [x] Home hub: left menu with Overview (stats, coming up, getting started, tips), Projects (search/sort), Crew planner, Gear stock list (value, serial, condition, availability, paste from Excel, export); room for Address book and Locations
 - [x] Gear tracking: check out / check in to crew with due dates and history, who has what (by person / by project), availability strip, consumables with stock levels and low warnings (feeds project budget), kits
+- [x] Business batch 1: Quotes & invoices (VAT, payments, PDF tax invoices, fill from budget/bookings), Address book (import, push to projects/planner), Company details + documents with expiry warnings
+- [ ] Business batch 2: Clients pipeline, Contracts & releases (e-sign), Locations library

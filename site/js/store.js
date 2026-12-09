@@ -146,6 +146,18 @@
       if (!r.ok) throw err((data && data.error) || 'generic', r.status);
       return data.name;
     },
+    // Company files (PDF or image): server file storage, or a data URL inside the document in local mode
+    async uploadUserFile(blob) {
+      if (mode === 'local') { if (blob.size > 1500000) throw err('too_large', 413); return new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); }); }
+      let r;
+      try { r = await fetch('/api/me/files', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob }); }
+      catch (e) { throw err('network', 0); }
+      const data = await r.json().catch(() => null);
+      if (!r.ok) throw err((data && data.error) || 'generic', r.status);
+      return data.name;
+    },
+    userFileUrl: (name) => (!name ? '' : name.startsWith('data:') ? name : `/api/me/files/${name}`),
+    deleteUserFile: (name) => (mode === 'local' || !name || name.startsWith('data:') ? Promise.resolve() : request('POST', `/api/me/files/${name}/delete`, {}).catch(() => {})),
     imageUrl: (id, name) => (!name ? '' : name.startsWith('data:') ? name : `/api/projects/${id}/files/${name}`),
     deleteImage: (id, name) => (mode === 'local' || !name || name.startsWith('data:') ? Promise.resolve() : request('POST', `/api/projects/${id}/files/${name}/delete`, {}).catch(() => {})),
   };
