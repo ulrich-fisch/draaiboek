@@ -12,14 +12,14 @@ const COOKIE = 'draaiboek_session';
 const MAX_DOC_BYTES = 2_000_000; // ~2 MB of JSON per document (a feature script is ~150 KB)
 export const DOC_KINDS = new Set(['script', 'beats', 'breakdown', 'shots', 'storyboard', 'schedule', 'callsheets', 'budget', 'contacts']);
 // Images live in the R2 bucket bound as FILES, under p<projectId>/<random name>
-export const USER_DOC_KINDS = new Set(['planner', 'prefs', 'books', 'people', 'company']); // prefs: shortcuts; books: quotes + invoices; people: address book; company: company details + documents
+export const USER_DOC_KINDS = new Set(['planner', 'prefs', 'books', 'people', 'company', 'pipeline', 'contracts', 'locations']); // prefs: shortcuts; books: quotes + invoices; people: address book; company: company details + documents
 const MAIL_MAX_RECIPIENTS = 60;
 const MAIL_PER_DAY = 150;
 export const PROJECT_KINDS = new Set(['feature', 'short', 'episode', 'music_video', 'commercial', 'documentary', 'other']);
 const enc = new TextEncoder();
 
 // Bump this whenever a CREATE/ALTER below changes. The database remembers which version it has.
-const SCHEMA = '2026-12-08c';
+const SCHEMA = '2026-12-08c+sign';
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -86,6 +86,13 @@ async function migrate(db) {
       user_id INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL,
       version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL,
       PRIMARY KEY (user_id, kind))`),
+    // Contracts sent out for signing: a frozen copy of the text, and the signature once signed (public link = token)
+    db.prepare(`CREATE TABLE IF NOT EXISTS signatures (
+      token TEXT PRIMARY KEY, owner_id INTEGER NOT NULL, ref TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
+      company TEXT NOT NULL DEFAULT '', signer_name TEXT NOT NULL DEFAULT '', signer_email TEXT NOT NULL DEFAULT '', lang TEXT NOT NULL DEFAULT 'en',
+      status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, viewed_at INTEGER, signed_at INTEGER,
+      signed_name TEXT, signature TEXT, ip TEXT, ua TEXT, body_hash TEXT, consent INTEGER)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS signatures_owner ON signatures (owner_id, created_at)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS docs (
       project_id INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL,
       version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL,
@@ -455,6 +462,33 @@ async function api(request, env, url) {
     return json({ ok: true, status: answer });
   }
 
+  // ---- Signing a contract (public: the secret link is the key) ----
+  const sg = path.match(/^\/api\/sign\/([a-f0-9]{32})$/);
+  if (sg) {
+    const r = await db.prepare('SELECT * FROM signatures WHERE token = ?').bind(sg[1]).first();
+    if (!r || r.status === 'cancelled') return fail('not_found', 404);
+    const pub = (x) => ({ status: x.status, title: x.title, body: x.body, company: x.company, signer_name: x.signer_name, lang: x.lang, signed_at: x.signed_at, signed_name: x.signed_name, body_hash: x.body_hash });
+    if (!post) {
+      if (!r.viewed_at) await db.prepare('UPDATE signatures SET viewed_at = ? WHERE token = ?').bind(Date.now(), sg[1]).run();
+      return json(pub(r));
+    }
+    if (r.status !== 'pending') return fail('already_signed', 409);
+    if (await tooMany(db, 'sign:' + sg[1], 20)) return fail('too_many', 429);
+    await noteAttempt(db, 'sign:' + sg[1]);
+    const name = cleanText(body.name, 100), sig = String(body.signature || '');
+    if (!name || body.agree !== true || body.consent !== true) return fail('bad_request', 400);
+    if (!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(sig) || sig.length > 300000) return fail('bad_signature', 400);
+    const now = Date.now(), hash = await sha256(r.body);
+    await db.prepare("UPDATE signatures SET status = 'signed', signed_at = ?, signed_name = ?, signature = ?, ip = ?, ua = ?, body_hash = ?, consent = 1 WHERE token = ? AND status = 'pending'")
+      .bind(now, name, sig, request.headers.get('CF-Connecting-IP') || '', cleanText(request.headers.get('User-Agent'), 300), hash, sg[1]).run();
+    const owner = await db.prepare('SELECT name, email FROM users WHERE id = ?').bind(r.owner_id).first();
+    if (owner && owner.email && env.MAIL_FROM && (env.EMAIL || env.RESEND_API_KEY)) {
+      const msg = `${name} signed / het geteken: ${r.title}`;
+      try { await sendMail(env, { from: env.MAIL_FROM, to: owner.email, name: owner.name || '', subject: `✍ ${name} · ${r.title}`, html: `<div style="font-family:Arial,sans-serif;font-size:14px">${escHtml(msg)}</div>`, text: msg }); } catch (e) { /* best effort */ }
+    }
+    return json({ ok: true, ...pub({ ...r, status: 'signed', signed_at: now, signed_name: name, body_hash: hash }) });
+  }
+
   // ---- Private calendar feed for one team member (public: the secret link is the key) ----
   const calm = path.match(/^\/api\/cal\/([a-f0-9]{32})\.(ics|json)$/);
   if (calm && !post) {
@@ -499,6 +533,7 @@ async function api(request, env, url) {
       db.prepare('DELETE FROM members WHERE email = ?').bind(u.email),
       db.prepare('DELETE FROM planner_access WHERE owner_id = ? OR email = ?').bind(u.id, u.email),
       db.prepare('DELETE FROM requests WHERE owner_id = ?').bind(u.id),
+      db.prepare('DELETE FROM signatures WHERE owner_id = ?').bind(u.id),
       db.prepare('DELETE FROM cal_feeds WHERE owner_id = ?').bind(u.id),
       db.prepare('DELETE FROM comments WHERE user_id = ?').bind(u.id),
       db.prepare('DELETE FROM users WHERE id = ?').bind(u.id),
@@ -791,6 +826,42 @@ async function api(request, env, url) {
     const row = await db.prepare("SELECT data, updated_at FROM user_docs WHERE user_id = ? AND kind = 'planner'").bind(Number(m[1])).first();
     const data = row ? JSON.parse(row.data) : {};
     return json({ owner: owner ? owner.name || owner.email : '', snapshot: overlayStatuses(data.snapshot || null, await requestStatuses(db, Number(m[1]))), updated_at: row ? row.updated_at : 0 });
+  }
+
+  // ---- Contracts: send for signing (Pro / trial), list statuses, fetch a signed copy, cancel ----
+  if (path === '/api/contracts/sign') {
+    if (!post) {
+      const rows = (await db.prepare('SELECT token, ref, status, signer_name, signer_email, created_at, viewed_at, signed_at, signed_name FROM signatures WHERE owner_id = ? ORDER BY created_at DESC LIMIT 2000').bind(u.id).all()).results;
+      return json({ requests: rows });
+    }
+    if (!proFeatures(u, env)) return fail('pro_required', 402);
+    const ref = cleanText(body.ref, 60), title = cleanText(body.title, 160), text = String(body.body || '').slice(0, 60000);
+    const name = cleanText(body.name, 100), email = cleanText(body.email, 200).toLowerCase();
+    if (!ref || !title || !text.trim()) return fail('bad_request', 400);
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail('bad_email', 400);
+    const n = await db.prepare('SELECT COUNT(*) AS n FROM signatures WHERE owner_id = ? AND created_at >= ?').bind(u.id, Date.now() - 86400000).first();
+    if (n.n >= 200) return fail('too_many', 429);
+    // A new request for the same contract replaces any open one
+    await db.prepare("UPDATE signatures SET status = 'cancelled' WHERE owner_id = ? AND ref = ? AND status = 'pending'").bind(u.id, ref).run();
+    const token = hex(crypto.getRandomValues(new Uint8Array(16)));
+    await db.prepare('INSERT INTO signatures (token, owner_id, ref, title, body, company, signer_name, signer_email, lang, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(token, u.id, ref, title, text, cleanText(body.company, 120) || u.name || '', name, email, body.lang === 'af' ? 'af' : 'en', Date.now()).run();
+    const link = `${url.origin}/sign.html?t=${token}`;
+    let emailed = false;
+    if (body.send && email && env.MAIL_FROM && (env.EMAIL || env.RESEND_API_KEY)) {
+      const who = cleanText(body.company, 120) || u.name || u.email;
+      const textMail = `${who} sent you a document to sign / het vir jou ’n dokument gestuur om te teken:\n\n${title}\n\n${link}`;
+      try { await sendMail(env, { from: env.MAIL_FROM, to: email, name, replyTo: u.email, subject: `✍ ${title}`, html: `<div style="font-family:Arial,sans-serif;font-size:14px"><p>${escHtml(who)} sent you a document to sign · <i>het vir jou ’n dokument gestuur om te teken</i>:</p><p style="font-size:17px;font-weight:bold">${escHtml(title)}</p><p><a href="${link}" style="display:inline-block;background:#4f46e5;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Read and sign · Lees en teken</a></p></div>`, text: textMail }); emailed = true; } catch (e) { /* the link still works */ }
+    }
+    return json({ token, link, emailed });
+  }
+  const sgo = path.match(/^\/api\/contracts\/sign\/([a-f0-9]{32})(\/cancel)?$/);
+  if (sgo) {
+    const r = await db.prepare('SELECT * FROM signatures WHERE token = ? AND owner_id = ?').bind(sgo[1], u.id).first();
+    if (!r) return fail('not_found', 404);
+    if (sgo[2] && post) { if (r.status === 'pending') await db.prepare("UPDATE signatures SET status = 'cancelled' WHERE token = ?").bind(sgo[1]).run(); return json({ ok: true }); }
+    if (post) return fail('not_found', 404);
+    return json({ request: r });
   }
 
   // ---- Per-user documents (e.g. the crew planner, which spans all projects) ----

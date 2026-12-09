@@ -224,6 +224,33 @@ sql.prepare("UPDATE users SET trial_ends = ? WHERE email = 'friend@x.co'").run(D
 r = await post('/api/me/docs/planner', { data: { team: [{ name: 'Owner', email: 'owner@fischbowl.co.za', share: true }] }, version: 0 }, FR);
 t('free user cannot share planner', r.status === 200 && (await (await call('/api/planner/shared', {}, O)).json()).planners.length === 0);
 
+// Contracts sent for signing (O is Pro via OWNER_EMAIL here)
+{
+  const pngSig = 'data:image/png;base64,' + Buffer.from('fake-png').toString('base64');
+  let sr = await post('/api/contracts/sign', { ref: 'c1', title: 'Crew deal memo', body: 'Clause 1. Be on time.', name: 'Elmarie', email: 'e@b.co', company: 'Fischbowl', lang: 'af' }, O);
+  const sj = await sr.json();
+  t('contract sign request made', sr.status === 200 && /^[a-f0-9]{32}$/.test(sj.token) && sj.link.endsWith('/sign.html?t=' + sj.token));
+  t('free user cannot send for signing', (await post('/api/contracts/sign', { ref: 'x', title: 'T', body: 'B' }, A2)).status === 402);
+  let pub = await (await call('/api/sign/' + sj.token)).json();
+  t('signer sees the frozen text', pub.status === 'pending' && pub.body === 'Clause 1. Be on time.' && pub.company === 'Fischbowl' && pub.lang === 'af');
+  t('viewing is noted', !!sql.prepare('SELECT viewed_at FROM signatures WHERE token = ?').get(sj.token).viewed_at);
+  t('signing needs consent', (await post('/api/sign/' + sj.token, { name: 'Elmarie', signature: pngSig, agree: true }, '')).status === 400);
+  t('signing needs a real signature image', (await post('/api/sign/' + sj.token, { name: 'Elmarie', signature: 'javascript:alert(1)', agree: true, consent: true }, '')).status === 400);
+  sr = await post('/api/sign/' + sj.token, { name: 'Elmarie Botha', signature: pngSig, agree: true, consent: true }, '');
+  const sd = await sr.json();
+  t('contract signed', sr.status === 200 && sd.status === 'signed' && /^[a-f0-9]{64}$/.test(sd.body_hash));
+  t('cannot sign twice', (await post('/api/sign/' + sj.token, { name: 'X', signature: pngSig, agree: true, consent: true }, '')).status === 409);
+  const list = (await (await call('/api/contracts/sign', {}, O)).json()).requests;
+  t('owner sees signed status', list.some((x) => x.token === sj.token && x.status === 'signed' && x.signed_name === 'Elmarie Botha' && !('signature' in x)));
+  const det = (await (await call('/api/contracts/sign/' + sj.token, {}, O)).json()).request;
+  t('owner gets the signed copy', det.signature === pngSig && det.body_hash === sd.body_hash);
+  t('others cannot read it', (await call('/api/contracts/sign/' + sj.token, {}, A2)).status === 404);
+  const s2 = (await (await post('/api/contracts/sign', { ref: 'c2', title: 'Release', body: 'Text' }, O)).json()).token;
+  const s3 = (await (await post('/api/contracts/sign', { ref: 'c2', title: 'Release v2', body: 'Text 2' }, O)).json()).token;
+  t('resending replaces the open link', (await call('/api/sign/' + s2)).status === 404 && (await call('/api/sign/' + s3)).status === 200);
+  t('cancel a request', (await post('/api/contracts/sign/' + s3 + '/cancel', {}, O)).status === 200 && (await call('/api/sign/' + s3)).status === 404);
+}
+
 // Pencil -> confirm requests and calendar feeds (O is Pro via OWNER_EMAIL here)
 r = await post('/api/planner/requests', { ref: 'b1', name: 'Lerato', email: 'lerato@x.co', info: { label: 'Pa Vir Kersfees', sub: 'Editing', start: '2027-01-04', end: '2027-01-06', hours: 4 } }, O);
 const rq = await r.json(); t('create booking request', r.status === 200 && /^[a-f0-9]{32}$/.test(rq.token) && rq.url.endsWith('/confirm.html?t=' + rq.token) && rq.emailed === false);

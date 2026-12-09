@@ -65,7 +65,8 @@
       persist(); return { ok: true };
     }
     if (path === '/api/planner/shared') return { planners: [] };
-    if (/\/members|\/billing\/|\/planner\/shared\//.test(path)) throw err('live_only', 400);
+    if (path === '/api/contracts/sign' && method === 'GET') return { requests: [] };
+    if (/\/members|\/billing\/|\/planner\/shared\/|\/contracts\/sign/.test(path)) throw err('live_only', 400);
     if (path === '/api/export') return { projects: db.projects.map((p) => ({ ...p, docs: Object.fromEntries(Object.entries(db.docs).filter(([k]) => k.startsWith(p.id + ':')).map(([k, v]) => [k.split(':')[1], v.data])) })) };
     return { ok: true };
   }
@@ -121,6 +122,11 @@
     exportAll: () => request('GET', '/api/export'),
     planner: () => request('GET', '/api/planner').then((r) => r.projects),
     sharedPlanners: () => request('GET', '/api/planner/shared').then((r) => r.planners),
+    // Contracts out for signing
+    signRequests: () => request('GET', '/api/contracts/sign').then((r) => r.requests || []),
+    sendForSigning: (b) => request('POST', '/api/contracts/sign', b),
+    signedCopy: (token) => request('GET', '/api/contracts/sign/' + token).then((r) => r.request),
+    cancelSigning: (token) => request('POST', `/api/contracts/sign/${token}/cancel`, {}),
     planRequests: () => (mode === 'local' ? Promise.resolve([]) : request('GET', '/api/planner/requests').then((r) => r.requests)),
     createRequest: (payload) => request('POST', '/api/planner/requests', payload),
     sharedPlanner: (owner) => request('GET', '/api/planner/shared/' + owner),

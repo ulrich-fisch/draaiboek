@@ -279,9 +279,8 @@
   // ---------- Home: one shell (menu on the left) for Overview, Projects, Crew planner, Gear ----------
   // Each tab: [route, icon, i18n key, built?]. Add new home tools here.
   const HOME_TABS = [
-    { group: 'home_g_studio', items: [['#/', '⌂', 'home_overview'], ['#/projects', '▦', 'my_projects'], ['#/planner', '▤', 'nav_bookings'], ['#/gear', '🎥', 'gear_title']] },
-    { group: 'home_g_business', items: [['#/invoices', '🧾', 'bk_title'], ['#/people', '☎', 'home_addressbook'], ['#/company', '🏢', 'co_title']] },
-    { group: 'home_g_soon', items: [['#/soon/pipeline', '◎', 'home_pipeline', 'soon'], ['#/soon/contracts', '✍', 'home_contracts', 'soon'], ['#/soon/locations', '⌖', 'home_locations', 'soon']] },
+    { group: 'home_g_studio', items: [['#/', '⌂', 'home_overview'], ['#/projects', '▦', 'my_projects'], ['#/planner', '▤', 'nav_bookings'], ['#/gear', '🎥', 'gear_title'], ['#/locations', '📍', 'home_locations']] },
+    { group: 'home_g_business', items: [['#/pipeline', '◎', 'home_pipeline'], ['#/invoices', '🧾', 'bk_title'], ['#/contracts', '✍', 'home_contracts'], ['#/people', '☎', 'home_addressbook'], ['#/company', '🏢', 'co_title']] },
   ];
   function homeShell(active, crumbs) {
     App.readOnly = false;
@@ -327,6 +326,9 @@
     if (hs === '#/invoices') return [{ text: t('bk_title') }];
     if (hs === '#/people') return [{ text: t('home_addressbook') }];
     if (hs === '#/company') return [{ text: t('co_title') }];
+    if (hs === '#/pipeline') return [{ text: t('home_pipeline') }];
+    if (hs === '#/contracts') return [{ text: t('home_contracts') }];
+    if (hs === '#/locations') return [{ text: t('home_locations') }];
     if (hs === '#/admin') return [{ text: t('ad_title') }];
     if (hs.startsWith('#/soon/')) return [{ text: t('home_' + hs.slice(7)) }];
     return [{ text: t('home_overview') }];
@@ -336,8 +338,8 @@
   // Data the Overview and Projects pages share (loaded once per visit)
   async function homeData() {
     const doc = (k) => Store.loadUserDoc(k).then((r) => r.data || {}).catch(() => ({}));
-    const [projects, plan, books, company, people] = await Promise.all([Store.projects(), doc('planner'), doc('books'), doc('company'), doc('people')]);
-    return { projects, plan, books, company, peopleList: people.people || [] };
+    const [projects, plan, books, company, people, pipeline] = await Promise.all([Store.projects(), doc('planner'), doc('books'), doc('company'), doc('people'), doc('pipeline')]);
+    return { projects, plan, books, company, peopleList: people.people || [], pipeline };
   }
   const addDaysIso = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.getDate() + n); return isoDay(d); };
   const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -438,6 +440,11 @@
     (company.docs || []).filter((d) => d.expires && d.expires <= addDaysIso(today, 30)).forEach((d) => {
       const late = d.expires < today;
       events.push({ date: late ? today : d.expires, icon: late ? '⚠' : '📄', title: t(late ? 'ov_doc_expired' : 'ov_doc_expires', { n: d.name || t('cot_' + d.type) }), sub: late ? t('co_expired_on', { d: I18N.fmtDate(new Date(d.expires + 'T12:00:00').getTime()) }) : t('co_expires_in', { n: ddiff(today, d.expires) }), href: '#/company', kind: late ? 'deadline' : 'booking' });
+    });
+    // Clients to follow up (pipeline)
+    ((data.pipeline || {}).deals || []).filter((d) => d.follow && d.follow <= horizon && !['won', 'lost'].includes(d.stage)).forEach((d) => {
+      const p = data.peopleList.find((x) => x.id === d.client);
+      events.push({ date: d.follow < today ? today : d.follow, icon: '☎', title: t('ov_follow', { n: d.title || (p ? p.company || p.name : '') }), sub: [p ? p.company || p.name : '', d.next].filter(Boolean).join(' · '), href: '#/pipeline', kind: d.follow < today ? 'deadline' : 'booking' });
     });
     events.sort((a, b) => a.date.localeCompare(b.date) || ['deadline', 'shoot', 'booking'].indexOf(a.kind) - ['deadline', 'shoot', 'booking'].indexOf(b.kind));
 
@@ -638,7 +645,7 @@
     current = Gear.mount(pane);
   }
   // Business tools: quotes & invoices, address book, company details + documents
-  const HOME_TOOLS = { '#/invoices': () => Books, '#/people': () => People, '#/company': () => Company };
+  const HOME_TOOLS = { '#/invoices': () => Books, '#/people': () => People, '#/company': () => Company, '#/pipeline': () => Pipeline, '#/contracts': () => Contracts, '#/locations': () => Locations };
   function homeTool(hash) {
     const pane = homeShell(hash, homeCrumbs());
     current = HOME_TOOLS[hash]().mount(pane);
