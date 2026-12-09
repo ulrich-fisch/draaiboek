@@ -418,11 +418,17 @@
       const tg = String(d.target || ''); const name = tg.startsWith('p:') ? titleOf(tg.slice(2)) : (jobs.find((j) => j.id === tg.slice(2)) || {}).name;
       events.push({ date: d.date, icon: '⚑', title: d.label || t('dl_' + (d.kind || 'other')), sub: name || '', href: '#/planner', kind: 'deadline' });
     });
+    // Gear that is due back (or late) from the Gear tab's check-outs
+    (plan.checkouts || []).filter((c) => !c.back && c.due && c.due <= horizon).forEach((c) => {
+      const g = gear.find((x) => x.id === c.gear); if (!g) return;
+      const late = c.due < today;
+      events.push({ date: late ? today : c.due, icon: late ? '⚠' : '↙', title: t(late ? 'ov_gear_late' : 'ov_gear_due', { t: g.name }), sub: c.person + (late ? ' · ' + ((n) => t(n === 1 ? 'go_late_by1' : 'go_late_by', { n }))(Math.round((new Date(today + 'T12:00:00') - new Date(c.due + 'T12:00:00')) / 86400000)) : ''), href: '#/gear', kind: late ? 'deadline' : 'booking' });
+    });
     events.sort((a, b) => a.date.localeCompare(b.date) || ['deadline', 'shoot', 'booking'].indexOf(a.kind) - ['deadline', 'shoot', 'booking'].indexOf(b.kind));
 
     // Numbers at a glance
     const pages = projects.reduce((a, p) => a + (Number(p.pages) || 0), 0);
-    const units = gear.reduce((a, g) => a + (Math.max(1, Number(g.qty) || 1)), 0);
+    const units = gear.filter((g) => g.type !== 'consumable').reduce((a, g) => a + (Math.max(1, Number(g.qty) || 1)), 0);
     const stats = h('div', 'ov-stats');
     const tile = (icon, num, label, href) => { const a = h('a', 'ov-stat'); a.href = href; a.append(h('span', 'ov-si', icon), h('b', '', String(num)), h('span', '', label)); return a; };
     stats.append(
