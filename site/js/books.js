@@ -489,6 +489,7 @@
       if (!pane.isConnected) return;
       // "New quote" from a client in the address book
       let pre = null; try { pre = sessionStorage.getItem('draaiboek_new_quote'); sessionStorage.removeItem('draaiboek_new_quote'); } catch (e) { /* storage off */ }
+      if (pre && pre.startsWith('{')) { try { const o = JSON.parse(pre); if (personOf(o.client)) { newDoc('q', { client: o.client, title: o.title || '', deal: o.deal || '' }); return; } } catch (e) { /* ignore */ } }
       if (pre && personOf(pre)) { newDoc('q', { client: pre }); return; }
       draw();
     })();

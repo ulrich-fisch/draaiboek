@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <script>try{var t=localStorage.getItem('draaiboek_theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.dataset.theme=t;}catch(e){}</script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Draaiboek: sign</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap">
+  <link rel="stylesheet" href="css/app.css">
+  <style>
+    .sg { min-height: 100vh; padding: 20px 14px 40px; background: radial-gradient(ellipse at top, rgba(99, 102, 241, .18), transparent 60%); }
+    .sg-card { width: min(760px, 100%); margin: 0 auto; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 22px; }
+    .sg-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .sg-from { color: var(--muted); margin: 0; }
+    .sg-title { font-size: 22px; font-weight: 800; margin: 4px 0 14px; }
+    .sg-doc { white-space: pre-wrap; background: #fff; color: #1d2433; border-radius: 12px; padding: 20px; font: 14px/1.6 Inter, Arial, sans-serif; max-height: 55vh; overflow: auto; border: 1px solid var(--line); }
+    .sg-form { margin-top: 18px; display: flex; flex-direction: column; gap: 12px; }
+    .sg-form label.chk { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--text); }
+    .sg-form label.chk input { width: 20px; height: 20px; margin-top: 2px; flex-shrink: 0; }
+    .sg-form .lbl { font-size: 12px; font-weight: 600; color: var(--muted); }
+    .sg-form input[type=text] { width: 100%; font-size: 16px; }
+    .sg-btn { justify-content: center; padding: 14px; font-size: 16px; }
+    .sg-done { text-align: center; padding: 10px 0; }
+    .sg-done .big { font-size: 46px; }
+    .sg-done img { max-height: 90px; background: #fff; border-radius: 8px; padding: 6px; margin: 10px auto; display: block; }
+    .sg-scroll { font-size: 12px; color: var(--muted); text-align: center; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <main class="sg">
+    <div class="sg-card">
+      <div class="sg-top"><a class="brand" href="./"><img src="favicon.svg" alt="" width="28" height="28"><span>Draaiboek</span></a><span data-theme-slot></span><div class="lang" id="lang"></div></div>
+      <div id="body"><p class="muted">…</p></div>
+    </div>
+  </main>
+  <script src="js/i18n.js"></script>
+  <script src="js/theme.js"></script>
+  <script src="js/sigpad.js"></script>
+  <script>
+    (function () {
+      const L = {
+        en: { from: '{c} sent you a document to sign', hi: 'For: {n}', read: 'Please read the document. Scroll to the end to continue.', agree: 'I have read this document and agree to it.', consent: 'I consent to {c} keeping and using my personal information as described in this document (POPIA).',
+          name: 'Your full name', sign: 'Sign here with your finger or mouse', clear: 'Clear', submit: '✍ Sign the document', need: 'Please type your name, tick both boxes and sign.', done: 'Signed. Thank you, {n}!', done_sub: '{c} has been told. You can close this page.',
+          already: 'This document was signed by {n} on {d}.', gone: 'This link doesn’t work any more. Please ask for a new one.', err: 'Something went wrong. Please try again.', legal: 'Your signature, the time, your device and a fingerprint of this exact text are recorded so everyone knows the signed copy is the real one.', print: 'Print or save a copy' },
+        af: { from: '{c} het vir jou ’n dokument gestuur om te teken', hi: 'Vir: {n}', read: 'Lees asseblief die dokument. Rol tot aan die einde om voort te gaan.', agree: 'Ek het hierdie dokument gelees en stem daartoe in.', consent: 'Ek stem in dat {c} my persoonlike inligting hou en gebruik soos in hierdie dokument beskryf (POPIA).',
+          name: 'Jou volle naam', sign: 'Teken hier met jou vinger of muis', clear: 'Vee uit', submit: '✍ Teken die dokument', need: 'Tik asseblief jou naam, merk albei blokkies en teken.', done: 'Geteken. Dankie, {n}!', done_sub: '{c} is laat weet. Jy kan hierdie bladsy toemaak.',
+          already: 'Hierdie dokument is op {d} deur {n} geteken.', gone: 'Hierdie skakel werk nie meer nie. Vra asseblief vir ’n nuwe een.', err: 'Iets het skeefgeloop. Probeer asseblief weer.', legal: 'Jou handtekening, die tyd, jou toestel en ’n vingerafdruk van hierdie presiese teks word aangeteken sodat almal weet die getekende afskrif is die regte een.', print: 'Druk of stoor ’n afskrif' },
+      };
+      const q = new URLSearchParams(location.search), token = (q.get('t') || '').replace(/[^a-f0-9]/g, '');
+      const box = document.getElementById('body');
+      let data = null, mySig = '', langSet = false;
+      const tr = (k, v) => { let s = L[I18N.lang][k]; for (const x in v || {}) s = s.split('{' + x + '}').join(v[x]); return s; };
+      const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
+      const when = (ms) => new Date(ms).toLocaleString(I18N.lang === 'af' ? 'af-ZA' : 'en-ZA', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      function langs() {
+        const sw = document.getElementById('lang'); sw.innerHTML = '';
+        ['en', 'af'].forEach((l) => { const b = el('button', l === I18N.lang ? 'on' : '', l.toUpperCase()); b.onclick = () => { I18N.setLang(l); draw(); }; sw.appendChild(b); });
+      }
+      function draw() {
+        langs();
+        box.innerHTML = '';
+        if (!data) { box.appendChild(el('p', 'muted', tr('gone'))); return; }
+        box.append(el('p', 'sg-from', tr('from', { c: data.company || '' })), el('div', 'sg-title', data.title));
+        if (data.signer_name) box.appendChild(el('p', 'muted small', tr('hi', { n: data.signer_name })));
+        const doc = el('div', 'sg-doc', data.body); box.appendChild(doc);
+        if (data.status === 'signed') {
+          const d = el('div', 'sg-done');
+          d.append(el('div', 'big', '✅'), el('p', 'cf-done', mySig ? tr('done', { n: data.signed_name }) : tr('already', { n: data.signed_name, d: when(data.signed_at) })));
+          if (mySig) { const i = el('img'); i.src = mySig; i.alt = ''; d.appendChild(i); d.appendChild(el('p', 'muted small', tr('done_sub', { c: data.company || '' }))); }
+          const pb = el('button', 'btn ghost', '⎙ ' + tr('print')); pb.onclick = () => window.print(); d.appendChild(pb);
+          box.appendChild(d); return;
+        }
+        const hint = el('p', 'sg-scroll', tr('read')); box.appendChild(hint);
+        const form = el('div', 'sg-form');
+        const mk = (key) => { const l = el('label', 'chk'); const c = el('input'); c.type = 'checkbox'; l.append(c, el('span', '', tr(key, { c: data.company || '' }))); return [l, c]; };
+        const [al, agree] = mk('agree'); const [cl, consent] = mk('consent');
+        const nl = el('div'); const ni = el('input'); ni.type = 'text'; ni.maxLength = 100; ni.value = data.signer_name || ''; ni.autocomplete = 'name'; nl.append(el('div', 'lbl', tr('name')), ni);
+        const pad = SigPad.create({ height: 180 });
+        const pl = el('div'); const clr = el('button', 'btn ghost small', tr('clear')); clr.type = 'button'; clr.onclick = () => pad.clear(); pl.append(el('div', 'lbl', tr('sign')), pad.el, clr);
+        const err = el('p', 'error'); err.hidden = true;
+        const go = el('button', 'btn sg-btn', tr('submit'));
+        go.onclick = async () => {
+          err.hidden = true;
+          if (!ni.value.trim() || !agree.checked || !consent.checked || pad.isEmpty()) { err.textContent = tr('need'); err.hidden = false; return; }
+          go.disabled = true;
+          const sig = pad.toDataURL();
+          try {
+            const r = await fetch('/api/sign/' + token, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: ni.value.trim(), signature: sig, agree: true, consent: true }) });
+            if (!r.ok) throw new Error();
+            data = await r.json(); mySig = sig; draw(); window.scrollTo(0, 0);
+          } catch (e) { err.textContent = tr('err'); err.hidden = false; go.disabled = false; }
+        };
+        form.append(al, cl, nl, pl, err, go, el('p', 'muted small', tr('legal')));
+        box.appendChild(form);
+        // Short documents need no scrolling; long ones must be scrolled to the end first
+        const unlock = () => { if (doc.scrollTop + doc.clientHeight >= doc.scrollHeight - 30) { form.hidden = false; hint.hidden = true; } };
+        form.hidden = true; doc.addEventListener('scroll', unlock); setTimeout(unlock, 50);
+      }
+      (async () => {
+        try { const r = await fetch('/api/sign/' + token); data = r.ok ? await r.json() : null; } catch (e) { data = null; }
+        // Open in the language the document was written in, unless the signer chose one before
+        try { if (data && !localStorage.getItem('draaiboek_lang') && data.lang && I18N.setLang) I18N.setLang(data.lang); } catch (e) { /* storage off */ }
+        draw();
+      })();
+    })();
+  </script>
+</body>
+</html>
