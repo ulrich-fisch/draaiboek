@@ -114,7 +114,7 @@
     const zoom = () => (ZOOM[P().zoom] ? P().zoom : 'days');
     const view = () => (!shared && P().view === 'projects' ? 'projects' : 'people');
     const jobs = () => (saver ? P().jobs : []);
-    const gearList = () => (saver ? P().gear || [] : []);
+    const gearList = () => (saver ? (P().gear || []).filter((g) => g.type !== 'consumable') : []); // consumables (tape, batteries) live on the Gear tab and are not booked
     const gearOf = (id) => gearList().find((g) => g.id === id);
     const deadlines = () => (shared ? ((sharedData && sharedData.snapshot && sharedData.snapshot.deadlines) || []) : P().deadlines || []);
     const targetName = (tg) => (String(tg).startsWith('p:') ? titleOfProject(tg.slice(2)) : String(tg).startsWith('j:') ? (jobOf(tg.slice(2)) || {}).name || '' : '');
@@ -739,7 +739,7 @@
       box.appendChild(h('p', 'muted small', t('pl_gear_hint')));
       const full = h('a', 'small', t('pl_gear_full') + ' →'); full.href = '#/gear'; full.onclick = () => close(); box.appendChild(full);
       const list = h('div', 'pl-team');
-      const draft = (P().gear || []).map((g) => ({ ...g }));
+      const draft = gearList().map((g) => ({ ...g }));
       const drawList = () => {
         list.innerHTML = '';
         draft.forEach((g) => {
@@ -762,7 +762,7 @@
       close = App.dialog(t('pl_gear_title'), box, t('save'), () => {
         const keep = draft.filter((g) => (g.name || '').trim()).map((g) => ({ ...g, id: g.id || Production.newId(), name: g.name.trim().slice(0, 80), kind: GEAR_KINDS.includes(g.kind) ? g.kind : 'other', qty: Math.max(1, Math.round(Number(g.qty) || 1)), rate: rate(g.rate) || '' }));
         const ids = new Set(keep.map((g) => g.id));
-        P().gear = keep;
+        P().gear = [...keep, ...(P().gear || []).filter((g) => g.type === 'consumable')];
         P().bookings = P().bookings.filter((b) => !b.gear || ids.has(b.gear)); // bookings of removed items go too
         changed(); buildAuto(); draw();
       });
@@ -1340,5 +1340,5 @@
     })();
     return { relabel() { I18N.apply(pane); if (saver ? saver.data : sharedData) draw(); }, flush: () => (saver ? saver.flush() : Promise.resolve()), destroy() { clearInterval(poll); if (saver) saver.flush(); } };
   }
-  window.Planner = { mount };
+  window.Planner = { mount, holidays };
 })();
