@@ -127,8 +127,69 @@
       cols.innerHTML = '';
       const left = h('div', 'ov-col'), right = h('div', 'ov-col');
       drawDocs(left); drawProfile(right);
+      if (Store.mode === 'server' && !Store.workspace) drawTeam(right);
       const tip = h('section', 'ov-card ov-tip'); tip.append(h('div', 'ov-tip-k', '💡 ' + t('ov_tip')), h('p', '', t('co_tip'))); right.appendChild(tip);
       cols.append(left, right);
+    }
+
+    // ---------- Team logins: people who work in this company's workspace with their own login ----------
+    let team = null;
+    const loadTeam = async () => { try { team = await Store.team(); } catch (e) { team = { members: [], allowed: false, error: e }; } if (pane.isConnected && saver.data) draw(); };
+    const ROLES = ['producer', 'coordinator', 'bookkeeper'];
+    function drawTeam(box) {
+      const card = h('section', 'ov-card co-team');
+      const hd = h('div', 'ov-card-head'); hd.appendChild(h('h2', '', t('tm_title'))); card.appendChild(hd);
+      card.appendChild(h('p', 'muted small', t('tm_sub')));
+      box.appendChild(card);
+      if (!team) { card.appendChild(h('p', 'muted', t('loading'))); return; }
+      if (!team.allowed) {
+        const n = h('p', 'note'); n.append(t('tm_need_pro') + ' ');
+        const up = h('a', '', t('upgrade')); up.href = '#'; up.onclick = (e) => { e.preventDefault(); App.plansDialog(); }; n.appendChild(up);
+        card.appendChild(n);
+      }
+      (team.members || []).forEach((m) => {
+        const row = h('div', 'tm-row');
+        const who = h('span', 'tm-who'); who.append(h('b', '', m.name || m.email), h('small', '', (m.name ? m.email + ' · ' : '') + t(m.joined ? 'tm_joined' : 'tm_invited')));
+        const sel = h('select', 'tm-role'); ROLES.forEach((r) => { const o = h('option', '', t('tr_' + r)); o.value = r; sel.appendChild(o); }); sel.value = m.role;
+        sel.disabled = !team.allowed;
+        sel.onchange = async () => { try { await Store.addTeamMember(m.email, sel.value, ''); Production.toast(t('tm_role_set', { n: m.name || m.email, r: t('tr_' + sel.value) })); loadTeam(); } catch (e) { Production.toast(Production.errText(e)); } };
+        const rm = h('button', 'icon', '✕'); rm.type = 'button'; rm.title = t('remove');
+        rm.onclick = () => App.dialog(t('tm_remove'), h('p', '', t('tm_remove_q', { n: m.name || m.email })), t('remove'), async () => { await Store.removeTeamMember(m.email); loadTeam(); }, true);
+        row.append(who, sel, rm); card.appendChild(row);
+      });
+      if (!(team.members || []).length && team.allowed) card.appendChild(h('p', 'muted small', t('tm_none')));
+      if (team.allowed) {
+        const b = h('button', 'btn small', '+ ' + t('tm_add')); b.type = 'button'; b.onclick = addMember;
+        const roles = h('button', 'btn ghost small', t('tm_what_roles')); roles.type = 'button'; roles.onclick = rolesDialog;
+        const row = h('div', 'rq-actions'); row.append(b, roles); card.appendChild(row);
+      }
+    }
+    function rolesTable() {
+      const tb = h('table', 'gr-t tm-roles');
+      const kinds = [['projects', 'my_projects'], ['planner', 'tm_k_planner'], ['contracts', 'home_contracts'], ['locations', 'home_locations'], ['people', 'home_addressbook'], ['pipeline', 'home_pipeline'], ['books', 'bk_title'], ['expenses', 'ex_title'], ['company', 'co_title']];
+      const RD = { producer: { projects: 'w', planner: 'w', contracts: 'w', locations: 'w', people: 'w', pipeline: 'w', books: 'w', expenses: 'w', company: 'w' },
+        coordinator: { projects: 'w', planner: 'w', contracts: 'w', locations: 'w', people: 'w', company: 'r' },
+        bookkeeper: { projects: 'r', planner: 'r', people: 'w', pipeline: 'r', books: 'w', expenses: 'w', company: 'w' } };
+      tb.innerHTML = `<thead><tr><th></th>${ROLES.map((r) => `<th>${t('tr_' + r)}</th>`).join('')}</tr></thead>`;
+      const body = h('tbody'); tb.appendChild(body);
+      kinds.forEach(([k, label]) => { const tr = h('tr'); tr.appendChild(h('td', '', t(label))); ROLES.forEach((r) => { const v = RD[r][k]; tr.appendChild(h('td', 'tm-' + (v || 'no'), v === 'w' ? '✓ ' + t('tm_can_change') : v === 'r' ? '👁 ' + t('tm_can_look') : '–')); }); body.appendChild(tr); });
+      return tb;
+    }
+    function rolesDialog() { const f = h('div'); f.append(rolesTable(), h('p', 'muted small', t('tm_roles_note'))); const c = App.dialog(t('tm_what_roles'), f, t('tm_got_it'), () => {}); c.el.classList.add('wide'); }
+    function addMember() {
+      const f = h('div', 'form');
+      const lab = (k, el) => { const l = h('label'); l.append(h('span', '', t(k)), el); return l; };
+      const em = h('input'); em.type = 'email'; em.placeholder = 'name@example.com'; em.maxLength = 200;
+      const nm = h('input'); nm.maxLength = 80; nm.placeholder = t('ab_name_ph');
+      const rl = h('select'); ROLES.forEach((r) => { const o = h('option', '', t('tr_' + r) + ' · ' + t('trd_' + r)); o.value = r; rl.appendChild(o); }); rl.value = 'coordinator';
+      f.append(lab('email', em), lab('name', nm), lab('tm_role', rl), h('p', 'muted small', t('tm_add_hint')));
+      App.dialog(t('tm_add'), f, t('tm_add_btn'), async () => {
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em.value.trim())) { em.focus(); throw Object.assign(new Error('x'), { code: 'bad_email' }); }
+        const r = await Store.addTeamMember(em.value.trim(), rl.value, nm.value.trim());
+        Production.toast(r && r.emailed ? t('tm_added_mailed', { n: em.value.trim() }) : t('tm_added', { n: em.value.trim() }));
+        loadTeam();
+      });
+      setTimeout(() => em.focus(), 30);
     }
 
     function editProfile() {
@@ -189,6 +250,7 @@
       try { await saver.load(() => ({ profile: {}, docs: [] })); } catch (e) { cols.innerHTML = ''; cols.appendChild(h('p', 'error', Production.errText(e))); return; }
       if (!pane.isConnected) return;
       draw();
+      if (Store.mode === 'server' && !Store.workspace) loadTeam();
     })();
     return { relabel() { labels(); if (saver.data) draw(); }, flush: () => saver.flush(), destroy() { saver.flush(); } };
   }

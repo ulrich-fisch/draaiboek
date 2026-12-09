@@ -42,12 +42,14 @@ New accounts get 14 days of Pro features free. During the trial you can still on
 3. Pro switches on as soon as PayFast confirms the payment.
 
 To stop Pro, open the account menu → \`Plan\` → \`Cancel Pro\`. Pro features stop straight away and PayFast stops the subscription.`),
-    art('find-way', 'Finding your way around', '2026-12-10', `
+    art('find-way', 'Finding your way around', '2026-12-09', `
 ## The top bar
 - **Draaiboek** logo: back to the Overview page.
 - The path next to it (for example "All projects / Oom Paul") shows where you are; click a part to go back.
 - ☀️ / 🌙 switches between light and dark mode.
 - \`EN\` / \`AF\` switches the whole app between English and Afrikaans.
+- 🔔 is the **activity bell**: what happened while you were busy (see "Activity bell").
+- If someone added you to their company team, a **workspace switcher** appears on the left of the bell (see "Team logins").
 - Your initial opens the account menu (plan, download data, privacy, sign out, delete account).
 
 ## The menu on the left
@@ -79,7 +81,7 @@ Click your initial in the top right corner:
 
   // ------------------------------------------------------------------
   sec('overview', '⌂', 'Overview (start page)', [
-    art('overview', 'What the Overview shows', '2026-12-10', `
+    art('overview', 'What the Overview shows', '2026-12-09', `
 The Overview is the first page after signing in.
 
 - **Greeting and date**, with quick buttons for the Crew planner and \`+ New project\`.
@@ -92,7 +94,7 @@ The Overview is the first page after signing in.
 
   // ------------------------------------------------------------------
   sec('projects', '▦', 'Projects', [
-    art('create', 'Create, edit and delete a project', '2026-12-10', `
+    art('create', 'Create, edit and delete a project', '2026-12-09', `
 1. Click \`+ New project\` (Overview, My projects, or the dashed "New project" card).
 2. Under **Start from**, pick \`Blank project\` or a template (see "Project templates" below). Picking a template also sets the type.
 3. Give it a title, check the type (feature, short, series episode, music video, commercial, documentary, other) and optionally write a one-sentence logline.
@@ -103,7 +105,7 @@ On **My projects**, each card has ⧉ (save as template), ✎ (edit title, type 
 Use the search box and the sort menu (recently changed, title A–Z, most pages) to find projects.
 
 > The free plan allows 3 of your own projects. Projects shared with you do not count.`),
-    art('templates', 'Project templates', '2026-12-10', `
+    art('templates', 'Project templates', '2026-12-09', `
 A template fills a new project with a sensible start so you don't build the same budget and crew list every time.
 
 ## Built-in templates
@@ -317,7 +319,7 @@ Only add people who agreed to it; their details stay private to your account.
 
   // ------------------------------------------------------------------
   sec('post', '🎞', 'Post-production (per project)', [
-    art('overview', 'Track the edit to final delivery', '2026-12-10', `
+    art('overview', 'Track the edit to final delivery', '2026-12-09', `
 Open a project and click **Post-production** (under **Finish** in the menu). It has three tabs: \`Versions\`, \`Feedback\` and \`Deliverables\`. The number on each tab shows what is still open.
 
 The tiles at the top show:
@@ -328,13 +330,13 @@ The tiles at the top show:
 - **Feedback rounds**: cuts sent so far / the rounds the quote includes. Type the included number in the little box. When you go over, it turns orange and says "over the limit!", handy before you agree to another round.
 
 > Deliverables with a due date show up in **Coming up** on the Overview.`),
-    art('versions', 'Versions (cuts)', '2026-12-10', `
+    art('versions', 'Versions (cuts)', '2026-12-09', `
 1. Click \`+ Add a cut\`.
 2. Fill in the **Name** (for example "Rough cut V1"), the date, the **Review link** (Frame.io, Vimeo, Drive…) and what changed.
 3. Click \`Save\`.
 
 Each cut has a status you can change on the card: \`Cutting\`, \`With client\`, \`Changes asked\` or \`Approved\`. The coloured edge follows the status. \`Watch\` opens the review link; the 💬 button jumps to that cut's notes. Click ✎ to edit or delete a cut (deleting also removes its notes).`),
-    art('feedback', 'Feedback notes', '2026-12-10', `
+    art('feedback', 'Feedback notes', '2026-12-09', `
 ## Add notes one by one
 In the row at the top choose the cut, type who said it (remembered for next time), an optional timecode and the note, then press \`Enter\` or \`+\`. If you start the note with a timecode (like \`01:12 make the logo bigger\`), it is moved into the timecode box for you.
 
@@ -348,7 +350,7 @@ Click \`Paste notes\`, paste the client's email or list and click \`Add to list\
 - Filter by cut and by \`To do\`, \`Done\`, \`Won't do\` or \`All\`.
 
 \`Copy for the editor\` copies the notes you are looking at as a neat checklist, sorted by timecode, to paste into WhatsApp or an email. \`PDF\` prints them.`),
-    art('deliverables', 'Deliverables checklist', '2026-12-10', `
+    art('deliverables', 'Deliverables checklist', '2026-12-09', `
 List everything the client must receive and tick it off as it goes out.
 
 1. Click a **Quick add** chip (Broadcast master, Web master, Social 9:16, Square 1:1, Cut-downs, Subtitles, Audio stems, Textless master, Stills / thumbnail, Archive) to add it with a typical spec, or click \`+ Add deliverable\` for your own.
@@ -531,7 +533,7 @@ The numbers at the top: owed to you, overdue, paid this month and the value of o
 
   // ------------------------------------------------------------------
   sec('money', '📈', 'Expenses & profit', [
-    art('expenses', 'Record expenses and receipts', '2026-12-10', `
+    art('expenses', 'Record expenses and receipts', '2026-12-09', `
 Open **Expenses & profit** in the Business menu.
 
 1. Click \`Snap a receipt\` (opens the camera on a phone) or \`+ Add expense\`.
@@ -543,9 +545,9 @@ Open **Expenses & profit** in the Business menu.
 Use \`Add receipt photo or PDF\` in the dialog to attach the slip later (photos are shrunk to save space). Click any row to edit or delete it; 📎 opens the receipt, ⚠ means it still needs one.
 
 The tiles show what you spent this month, the VAT you can claim, what you owe people and how many recent expenses have no receipt. Filter by month, project and category, or search. \`Excel\` downloads the month you are looking at for your bookkeeper.`),
-    art('reimburse', 'Paying people back', '2026-12-10', `
+    art('reimburse', 'Paying people back', '2026-12-09', `
 The \`To pay back\` tab groups everything crew paid from their own pocket by person, with the total. When you've paid someone, click \`Paid back R …\` on their card and those expenses are marked as paid back.`),
-    art('profit', 'Profit per project', '2026-12-10', `
+    art('profit', 'Profit per project', '2026-12-09', `
 The \`Profit per project\` tab shows, for every project and planner job:
 - **Budget**: the project budget's grand total (with contingency).
 - **Quoted**: sent or accepted quotes (excl. VAT).
@@ -606,7 +608,9 @@ Open a person to see the projects they worked on, their planner bookings and (fo
     art('details', 'Company details and logo', '2026-12-09', `
 Click \`✎ Edit\` on Company details: registered name, trading name, registration number, VAT number, address, phone, email, website and banking details (bank, account holder, account number, branch code, account type). Click the logo box to upload your logo.
 
-These appear on quotes, invoices and contracts. Banking details only appear on invoices.`),
+These appear on quotes, invoices and contracts. Banking details only appear on invoices.
+
+> The **Team logins** card on this page is where you add your producer, coordinator or bookkeeper (see "Team logins").`),
     art('documents', 'Company documents and expiry warnings', '2026-12-09', `
 Keep the documents clients ask for in one place: tax compliance status (SARS), B-BBEE certificate or affidavit, COIDA letter of good standing, Central Supplier Database (CSD) report, CIPC registration, VAT and UIF registration, public liability and equipment insurance, bank confirmation letter, or anything else.
 
@@ -618,6 +622,62 @@ Documents are sorted with expired ones first. Anything expiring within 30 days i
   ]);
 
   // ------------------------------------------------------------------
+  sec('team', '👥', 'Team logins', [
+    art('add', 'Add your team', '2026-12-09', `
+Let the people who work for you use your company's Draaiboek with **their own login**, so nobody shares your password.
+
+1. Open **Company** in the Business menu.
+2. In the **Team logins** card, click \`+ Add someone\`.
+3. Type their **Email**, **Name** and choose a **Role**: Producer, Coordinator or Bookkeeper.
+4. Click \`Add to team\`. If email sending is switched on they get an email; otherwise tell them yourself.
+5. They sign in (or create a free account) **with that same email address**. Until they do, the list says "hasn't signed up yet".
+
+To change someone's role, pick a new one in the drop-down next to their name. To take away their access, click ✕ and \`Remove\`: it works straight away.
+
+> Team logins are part of Draaiboek Pro (and the 14-day trial). If your Pro ends, your team can't open your workspace until you renew; nothing is deleted. A team can have up to 25 people.`),
+    art('roles', 'What each role can do', '2026-12-09', `
+Click \`What can each role do?\` on the Team logins card for the full table. In short:
+
+- **Producer**: everything: projects, crew planner and gear, contracts, locations, address book, clients pipeline, quotes & invoices, expenses and company details.
+- **Coordinator**: projects (change), crew planner and gear, contracts, locations and the address book. Company details look only. No money pages (pipeline, invoices, expenses).
+- **Bookkeeper**: quotes & invoices, expenses, company details and the address book. Projects, crew planner, gear and the pipeline look only. No contracts or locations. A bookkeeper can't start projects.
+
+Menu items a role can't use are simply not shown. On pages a role may only look at, a yellow banner says "You can look at this, but as … you can't change it", and nothing they do there is saved.
+
+Only you, the owner, can delete projects, share a single project, manage the team and change the plan. Everyone keeps their own keyboard shortcuts.`),
+    art('switch', 'Working in someone else\'s workspace', '2026-12-09', `
+Once someone adds you to their team, a button appears in the top bar, on the left of the bell. It shows **My own account** or the company name and your role.
+
+1. Click it and choose the company. The page reloads in that workspace: their projects, planner, books and so on (whatever your role allows).
+2. To go back to your own projects, click it again and choose \`My own account\`.
+
+Anything you create in a company workspace (a project, an invoice, a receipt) belongs to that company, not to you. Draaiboek remembers the workspace you were last in.
+
+To stop working for a company, open the switcher while you are in its workspace and click \`Leave …\`. If the owner removes you, Draaiboek takes you back to your own account the next time you do something.`),
+  ]);
+
+  sec('activity', '🔔', 'Activity bell', [
+    art('bell', 'What the bell shows', '2026-12-09', `
+The 🔔 in the top bar shows a red number when something new happened. Click it to see the list, newest first:
+
+- A crew member **confirmed** or **declined** a booking request (with their note).
+- Someone **opened** or **signed** a contract you sent.
+- A **comment** on one of your projects (or a project shared with you).
+- Your team **changed** part of a project (for example "Coco changed the budget of Koffie ad") or **updated** a business page (quotes & invoices, expenses…). Autosave doesn't flood you: the same person and page shows at most once every half hour.
+- A team member **started a new project**.
+
+Click a line to jump straight there. Opening the bell marks everything as read; new lines have a dot until the next time you look. Your own actions never show up in your bell.
+
+In a company workspace the bell shows that company's activity, limited to what your role can see.`),
+    art('desktop', 'Desktop alerts', '2026-12-09', `
+Tick \`Desktop alerts\` at the top of the bell's list to get a pop-up on your computer when something happens while Draaiboek is open in a background tab.
+
+1. Tick the box. Your browser asks whether Draaiboek may show notifications: choose **Allow**.
+2. Leave Draaiboek open in a tab. It checks for news every minute.
+
+> If the browser says notifications are blocked, allow them in the browser's site settings (the padlock next to the web address), then tick the box again. The setting is per browser, so tick it on each computer you use.`),
+  ]);
+
   sec('admin', '⚙', 'Admin (owner only)', [
     art('accounts', 'Accounts and plans', '2026-12-09', `
 Only the owner (OWNER_EMAIL) and admins (ADMIN_EMAILS) see Admin; everyone else gets "not found".
@@ -653,13 +713,13 @@ A link stops working when a new one is made, when it is cancelled, or (for shari
 
   // ------------------------------------------------------------------
   sec('new', '✨', "What's new", [
-    art('log', 'Changes, newest first', '2026-12-10', `
-## 10 December 2026
+    art('log', 'Changes, newest first', '2026-12-09', `
+## 9 December 2026
+- Team logins: add a producer, coordinator or bookkeeper with their own login; they switch into your company's workspace and only see what their role allows.
+- Activity bell: crew confirmations, contracts opened and signed, comments and your team's changes, with an unread count and optional desktop alerts.
 - Post-production in every project: cuts with review links, client feedback notes (paste an email, timecodes picked up), feedback rounds, and a deliverables checklist that shows up on the Overview.
 - Expenses & profit: snap receipts, VAT worked out, paying crew back, and profit per project (invoiced minus expenses, crew, gear and consumables).
 - Project templates: start a new project as a corporate, music video, commercial, short, documentary, event or podcast, or save any project as your own template.
-
-## 9 December 2026
 - Clients pipeline, Contracts & releases (signing on a phone with POPIA consent and an audit trail) and a Locations library.
 - Quotes & invoices, Address book and Company (details, logo, banking, documents with expiry warnings).
 - Gear: check out / check in, who has what, availability strip, consumables and kits.

@@ -13,6 +13,15 @@
     { group: 'group_post', items: [['post', '🎞']] },
   ];
   const BUILT = { script: () => ScriptEditor, beats: () => BeatBoard, breakdown: () => Breakdown, shots: () => ShotList, storyboard: () => Storyboard, schedule: () => Schedule, callsheets: () => CallSheets, budget: () => Budget, contacts: () => Contacts, post: () => Post };
+  // Company team logins: what each role may do in the owner's workspace (same table as the server's ROLE_DOCS). 'w' change, 'r' look, '' hidden.
+  const ROLE_DOCS = {
+    producer: { planner: 'w', books: 'w', people: 'w', company: 'w', pipeline: 'w', contracts: 'w', locations: 'w', expenses: 'w', ptemplates: 'w' },
+    coordinator: { planner: 'w', people: 'w', locations: 'w', contracts: 'w', ptemplates: 'w', company: 'r' },
+    bookkeeper: { books: 'w', expenses: 'w', company: 'w', people: 'w', planner: 'r', pipeline: 'r', ptemplates: 'r' },
+  };
+  const ROUTE_DOC = { '#/planner': 'planner', '#/gear': 'planner', '#/locations': 'locations', '#/pipeline': 'pipeline', '#/invoices': 'books', '#/money': 'expenses', '#/contracts': 'contracts', '#/people': 'people', '#/company': 'company' };
+  const access = (kind) => (!user || !user.ws ? 'w' : (ROLE_DOCS[user.ws.role] || {})[kind] || '');
+  const routeAccess = (hash) => (ROUTE_DOC[hash] ? access(ROUTE_DOC[hash]) : hash === '#/admin' && user && user.ws ? '' : 'w');
   let user = null;
   let currentProject = null;
   let current = null; // mounted module (has destroy/relabel)
@@ -65,6 +74,8 @@
     (crumbs || []).forEach((x) => { c.append(h('span', 'sep', '/')); if (x.href) { const a = h('a', '', x.text); a.href = x.href; c.append(a); } else c.append(h('span', 'here', x.text)); });
     bar.appendChild(c);
     const right = h('div', 'top-right');
+    if (user && !user.local && (user.workspaces || []).length) right.appendChild(workspaceSwitch());
+    if (user && !user.local) right.appendChild(Activity.bell());
     right.append(Theme.button(), langSwitch());
     if (user) {
       const wrap = h('div', 'menu-wrap');
@@ -104,6 +115,35 @@
     }
     bar.appendChild(right);
     return bar;
+  }
+
+  // ---------- Workspace switcher (team logins): your own account or a company team you belong to ----------
+  function workspaceSwitch() {
+    const wrap = h('div', 'menu-wrap');
+    const cur = user.ws;
+    const b = h('button', 'ws-switch' + (cur ? ' in-ws' : '')); b.type = 'button';
+    b.append(h('span', 'ws-ic', cur ? '🏢' : '👤'), h('span', 'ws-name', cur ? cur.name : t('tm_own')), cur ? h('small', '', t('tr_' + cur.role)) : '', h('span', 'ws-caret', '▾'));
+    b.title = t('tm_switch');
+    const m = h('div', 'menu right ws-menu'); m.hidden = true;
+    m.appendChild(h('div', 'menu-head', t('tm_switch')));
+    const opt = (id, icon, name, sub) => {
+      const o = h('button', 'ws-opt' + ((Store.workspace || 0) === id ? ' on' : '')); o.type = 'button';
+      const tx = h('span'); tx.append(h('b', '', name)); if (sub) tx.append(h('small', '', sub));
+      o.append(h('span', 'ws-ic', icon), tx);
+      o.onclick = () => { if ((Store.workspace || 0) === id) { m.hidden = true; return; } Store.setWorkspace(id); location.hash = '#/'; location.reload(); };
+      return o;
+    };
+    m.appendChild(opt(0, '👤', t('tm_own'), user.name || user.email));
+    user.workspaces.forEach((w) => m.appendChild(opt(w.owner, '🏢', w.name, t('tm_as', { r: t('tr_' + w.role) }))));
+    if (cur) {
+      const lv = h('button', 'danger-text small'); lv.type = 'button'; lv.textContent = t('tm_leave', { n: cur.name });
+      lv.onclick = () => { m.hidden = true; dialog(t('tm_leave', { n: cur.name }), h('p', '', t('tm_leave_q', { n: cur.name })), t('tm_leave_btn'), async () => { await Store.leaveTeam(cur.owner); Store.setWorkspace(0); location.hash = '#/'; location.reload(); }, true); };
+      m.appendChild(lv);
+    }
+    b.onclick = (e) => { e.stopPropagation(); document.querySelectorAll('.menu').forEach((x) => { if (x !== m) x.hidden = true; }); m.hidden = !m.hidden; };
+    document.addEventListener('click', () => { m.hidden = true; });
+    wrap.append(b, m);
+    return wrap;
   }
 
   // ---------- Plans (Free / Pro through PayFast) ----------
@@ -271,6 +311,7 @@
   }
   // New project: pick a starting point (blank, a built-in template or one of your own), then name it
   async function newProject() {
+    if (user.ws && user.ws.role === 'bookkeeper') { Production.toast(t('tm_cant_create')); return; }
     let own = [];
     try { own = ((await Store.loadUserDoc('ptemplates')).data || {}).templates || []; } catch (e) { /* none yet */ }
     const { f, read } = projectForm();
@@ -354,7 +395,9 @@
     };
     HOME_TABS.forEach((g) => {
       const gh = h('div', 'rail-group', t(g.group)); gh.dataset.i18n = g.group; rail.appendChild(gh);
-      g.items.forEach(([href, icon, key, soon]) => rail.appendChild(item(href, icon, key, soon)));
+      const items = g.items.filter(([href]) => routeAccess(href)); // a team role only sees the tools it may use
+      if (!items.length) { gh.remove(); return; }
+      items.forEach(([href, icon, key, soon]) => rail.appendChild(item(href, icon, key, soon)));
     });
     // Crew planners other people shared with me, and the admin screen
     const extra = h('div', 'rail-extra'); rail.appendChild(extra);
@@ -363,7 +406,7 @@
       const gh = h('div', 'rail-group', t('team_schedules')); gh.dataset.i18n = 'team_schedules'; extra.appendChild(gh);
       list.forEach((x) => extra.appendChild(item(`#/planner/shared/${x.owner}`, '◔', '', false, x.name)));
     }).catch(() => {});
-    if (user.admin) { const gh = h('div', 'rail-group', t('home_g_admin')); gh.dataset.i18n = 'home_g_admin'; rail.append(gh, item('#/admin', '⚙', 'ad_title')); }
+    if (user.admin && !user.ws) { const gh = h('div', 'rail-group', t('home_g_admin')); gh.dataset.i18n = 'home_g_admin'; rail.append(gh, item('#/admin', '⚙', 'ad_title')); }
     const tog = h('button', 'rail-toggle'); tog.type = 'button';
     const min = ws.classList.contains('rail-min'); tog.textContent = min ? '»' : '« ' + t('rail_hide'); tog.title = (min ? t('rail_show') : t('rail_hide')) + ` (${Hotkeys.label('rail')})`;
     tog.onclick = () => toggleRail();
@@ -406,7 +449,7 @@
   };
   function trialNote(main) {
     if (user.local) main.appendChild(h('p', 'note', t('preview_note')));
-    if (user.plan === 'trial') {
+    if (user.plan === 'trial' && !user.ws) {
       const tn = h('p', 'note trial-note'); tn.append(t('plan_trial_left', { n: user.trial_days_left }) + ' ');
       const up = h('a', '', t('upgrade')); up.href = '#'; up.onclick = (e) => { e.preventDefault(); plansDialog(); }; tn.appendChild(up);
       main.appendChild(tn);
@@ -415,7 +458,7 @@
   function projectCard(p, onChange) {
     const card = h('a', 'card'); card.href = `#/p/${p.id}/script`;
     card.append(h('div', 'card-kind', t('kind_' + p.kind)), h('h3', '', p.title));
-    if (p.role && p.role !== 'owner') card.append(h('div', 'card-shared', `${t('shared_by', { n: p.owner_name || '?' })} · ${t(p.role === 'viewer' ? 'role_viewer' : 'role_editor')}`));
+    if (p.role && p.role !== 'owner' && !user.ws) card.append(h('div', 'card-shared', `${t('shared_by', { n: p.owner_name || '?' })} · ${t(p.role === 'viewer' ? 'role_viewer' : 'role_editor')}`));
     if (p.logline) card.append(h('p', 'card-log', p.logline));
     const meta = [];
     if (p.pages) meta.push(p.pages === 1 ? t('page1') : t('pages', { n: Fountain.fmtPages(p.pages) }));
@@ -430,7 +473,7 @@
       del.onclick = (e) => { e.preventDefault(); dialog(t('delete'), h('p', '', t('confirm_delete', { t: p.title })), t('delete'), async () => { await Store.deleteProject(p.id); onChange(); }, true); };
       const tpl = h('button', 'icon', '⧉'); tpl.title = t('tp_save');
       tpl.onclick = (e) => { e.preventDefault(); saveAsTemplate(p); };
-      if (p.role === 'owner' || !p.role) more.append(tpl, edit, del); else if (p.role === 'editor') more.append(edit);
+      if (p.role === 'owner' || !p.role) more.append(tpl, edit, del); else if (p.role === 'editor') { if (user.ws && access('ptemplates') === 'w') more.append(tpl); more.append(edit); }
       card.appendChild(more);
     }
     return card;
@@ -519,9 +562,9 @@
     stats.append(
       tile('▦', projects.length, t(projects.length === 1 ? 'ov_projects1' : 'ov_projects'), '#/projects'),
       tile('✎', pages ? Fountain.fmtPages(pages) : 0, t('ov_pages'), '#/projects'),
-      tile('🎬', shootAhead, t(shootAhead === 1 ? 'ov_shoot1' : 'ov_shoot'), '#/planner'),
-      tile('🎥', units, t(units === 1 ? 'ov_gear1' : 'ov_gear'), '#/gear'),
-      tile('💰', owed ? Books.rand(owed).replace(/\.\d\d$/, '') : 'R 0', t('ov_owed'), '#/invoices'));
+      routeAccess('#/planner') ? tile('🎬', shootAhead, t(shootAhead === 1 ? 'ov_shoot1' : 'ov_shoot'), '#/planner') : '',
+      routeAccess('#/gear') ? tile('🎥', units, t(units === 1 ? 'ov_gear1' : 'ov_gear'), '#/gear') : '',
+      routeAccess('#/invoices') ? tile('💰', owed ? Books.rand(owed).replace(/\.\d\d$/, '') : 'R 0', t('ov_owed'), '#/invoices') : '');
     body.appendChild(stats);
 
     const cols = h('div', 'ov-cols');
@@ -542,7 +585,7 @@
     ];
     const hidden = (() => { try { return localStorage.getItem('draaiboek_onboard_hide') === '1'; } catch (e) { return false; } })();
     const done = steps.filter((x) => x[0]).length;
-    if (!hidden && done < steps.length) {
+    if (!hidden && done < steps.length && !user.ws) {
       const box = panel(t('ov_start'));
       const hide = h('button', 'icon', '✕'); hide.title = t('ov_hide'); hide.onclick = () => { try { localStorage.setItem('draaiboek_onboard_hide', '1'); } catch (e) { /* storage off */ } box.remove(); };
       box.querySelector('.ov-card-head').appendChild(hide);
@@ -593,7 +636,7 @@
     // Your tools
     const tools = panel(t('ov_tools'));
     const tl = h('div', 'ov-tools');
-    [['#/projects', '▦', 'my_projects', 'ov_tool_projects'], ['#/planner', '▤', 'nav_bookings', 'ov_tool_planner'], ['#/gear', '🎥', 'gear_title', 'ov_tool_gear']].forEach(([href, icon, k, d]) => {
+    [['#/projects', '▦', 'my_projects', 'ov_tool_projects'], ['#/planner', '▤', 'nav_bookings', 'ov_tool_planner'], ['#/gear', '🎥', 'gear_title', 'ov_tool_gear']].filter(([href]) => routeAccess(href)).forEach(([href, icon, k, d]) => {
       const a = h('a', 'ov-tool'); a.href = href; const tx = h('span'); tx.append(h('b', '', t(k)), h('small', '', t(d))); a.append(h('span', 'ov-ti', icon), tx); tl.appendChild(a);
     });
     tools.appendChild(tl); right.appendChild(tools);
@@ -699,19 +742,33 @@
     pane.appendChild(box);
   }
 
+  // In a company workspace some roles may only look at a tool: saving is switched off and a banner says so
+  // Call before mounting (switches saving off); call the returned function after mounting (tools clear the pane when they open)
+  function lookOnly(hash, pane) {
+    if (routeAccess(hash) !== 'r') return () => {};
+    App.readOnly = true;
+    const ws = pane.closest('.ws'); if (ws) ws.classList.add('ro');
+    return () => pane.prepend(h('div', 'ro-banner', t('tm_look_only', { r: t('tr_' + user.ws.role) })));
+  }
   function planner(sharedOwner) {
     const pane = homeShell(sharedOwner ? `#/planner/shared/${sharedOwner}` : '#/planner', homeCrumbs());
+    const banner = sharedOwner ? () => {} : lookOnly('#/planner', pane);
     current = Planner.mount(pane, sharedOwner ? { shared: sharedOwner } : {});
+    banner();
   }
   function gearPage() {
     const pane = homeShell('#/gear', homeCrumbs());
+    const banner = lookOnly('#/gear', pane);
     current = Gear.mount(pane);
+    banner();
   }
   // Business tools: quotes & invoices, address book, company details + documents
   const HOME_TOOLS = { '#/invoices': () => Books, '#/people': () => People, '#/company': () => Company, '#/pipeline': () => Pipeline, '#/contracts': () => Contracts, '#/locations': () => Locations, '#/money': () => Expenses };
   function homeTool(hash) {
     const pane = homeShell(hash, homeCrumbs());
+    const banner = lookOnly(hash, pane);
     current = HOME_TOOLS[hash]().mount(pane);
+    banner();
   }
 
   // ---------- Module menu collapse (all project pages) ----------
@@ -757,6 +814,7 @@
       leaving.destroy();
     }
     if (!user) return authView('login');
+    if (!routeAccess(location.hash)) { location.hash = '#/'; return; } // a tool this team role can't open
     const m = location.hash.match(/^#\/p\/(\d+)\/([a-z]+)/);
     if (m) return workspace(Number(m[1]), m[2]);
     if (location.hash === '#/planner') return planner();
@@ -783,7 +841,7 @@
   }
 
   window.addEventListener('hashchange', () => route());
-  window.App = { dialog, readOnly: false, plansDialog: (r) => plansDialog(r), get user() { return user; } };
+  window.App = { dialog, readOnly: false, plansDialog: (r) => plansDialog(r), get user() { return user; }, access };
 
   (async () => {
     view.innerHTML = `<div class="boot"><img src="favicon.svg" width="48" height="48" alt=""><p>${t('loading')}</p></div>`;
@@ -795,7 +853,14 @@
       b.append(h('p', '', t('srv_trouble')), r); view.appendChild(b);
       return;
     }
-    if (user && !user.local) Hotkeys.load();
+    if (user && !user.local) {
+      // Which workspace? A saved one you're no longer part of falls back to your own account
+      const w = (user.workspaces || []).find((x) => x.owner === Store.workspace);
+      if (Store.workspace && !w) Store.setWorkspace(0);
+      user.ws = w || null;
+      document.body.classList.toggle('in-ws', !!user.ws);
+      Hotkeys.load();
+    }
     if (user && user.lang && (user.lang === 'en' || user.lang === 'af') && !(() => { try { return localStorage.getItem('draaiboek_lang'); } catch (e) { return null; } })()) I18N.setLang(user.lang);
     route();
   })();

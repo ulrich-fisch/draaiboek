@@ -1523,3 +1523,48 @@ table.bk-lines { width: 100%; border-collapse: collapse; font-size: 13px; }
 .tp-ic { grid-row: 1 / 3; color: var(--accent2); }
 .tp-del { position: absolute; top: 4px; right: 8px; color: var(--muted); font-size: 16px; }
 .tp-del:hover { color: var(--bad); }
+
+/* ---------- Activity bell ---------- */
+.bell { position: relative; background: transparent; border: 1px solid var(--line); border-radius: 999px; width: 34px; height: 34px; display: grid; place-items: center; cursor: pointer; color: var(--text); font-size: 15px; }
+.bell:hover { border-color: var(--accent); }
+.bell-n { position: absolute; top: -4px; right: -4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 99px; background: var(--bad); color: #fff; font: 700 10px/17px Inter, sans-serif; text-align: center; }
+.bell-panel { width: min(400px, calc(100vw - 24px)); padding: 0; max-height: min(560px, 75vh); display: flex; flex-direction: column; }
+.bell-panel[hidden] { display: none; }
+.bell-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.bell-notify { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.bell-list { overflow: auto; }
+.bell-empty { padding: 18px 14px; margin: 0; font-size: 13px; }
+.bell-item { display: flex; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--text); text-decoration: none; }
+.bell-item:last-child { border-bottom: 0; }
+.bell-item:hover { background: var(--panel2); }
+.bell-item.unread { background: rgba(99, 102, 241, .08); }
+.bell-item.unread b::before { content: '● '; color: var(--accent2); font-size: 10px; }
+.bell-ic { flex: none; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--panel2); font-size: 13px; }
+.bell-ic.ok { color: var(--ok); } .bell-ic.bad { color: var(--bad); }
+.bell-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.bell-t b { font-weight: 500; font-size: 13px; line-height: 1.35; }
+.bell-t small { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.bell-ago { font-size: 11px !important; }
+
+/* ---------- Workspace switcher (team logins) ---------- */
+.ws-switch { display: flex; align-items: center; gap: 6px; max-width: 260px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; color: var(--text); font: 500 13px Inter, sans-serif; cursor: pointer; }
+.ws-switch.in-ws { border-color: var(--accent); background: rgba(99, 102, 241, .12); }
+.ws-switch .ws-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-switch small { color: var(--muted); white-space: nowrap; }
+.ws-caret { color: var(--muted); font-size: 10px; }
+.ws-menu { min-width: 250px; }
+.ws-opt { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 8px 10px; color: var(--text); font: inherit; cursor: pointer; }
+.ws-opt:hover { background: var(--panel2); }
+.ws-opt.on { background: rgba(99, 102, 241, .14); }
+.ws-opt span:last-child { display: flex; flex-direction: column; }
+.ws-opt small { color: var(--muted); font-size: 12px; }
+.ws-menu .danger-text { margin-top: 6px; }
+@media (max-width: 760px) { .ws-switch .ws-name, .ws-switch small { display: none; } }
+
+/* ---------- Team logins (Company page) ---------- */
+.tm-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.tm-who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tm-who small { color: var(--muted); font-size: 12px; }
+.tm-role { padding: 5px 8px; font: inherit; font-size: 13px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; color: var(--text); }
+.tm-roles td.tm-w { color: var(--ok); } .tm-roles td.tm-r { color: var(--accent2); } .tm-roles td.tm-no { color: var(--muted); }
+.ws.home.ro .dash-actions .btn:not(.ghost) { display: none; }

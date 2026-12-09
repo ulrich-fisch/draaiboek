@@ -325,6 +325,76 @@ globalThis.fetch = realF;
 ['PAYFAST_MERCHANT_ID', 'PAYFAST_MERCHANT_KEY', 'PAYFAST_PASSPHRASE', 'PAYFAST_MODE', 'OWNER_EMAIL'].forEach((k) => delete env[k]);
 t('project delete removes members + comments', (await post(`/api/projects/${OP.id}/delete`, {}, O)).status === 200 && !sql.prepare('SELECT 1 FROM members WHERE project_id = ?').get(OP.id) && !sql.prepare('SELECT 1 FROM comments WHERE project_id = ?').get(OP.id));
 
+// ---- Company team logins + activity feed ----
+sql.prepare('DELETE FROM attempts').run(); // sign-up limit per address would block the extra test accounts
+const reg = async (email, name) => ck(await post('/api/register', { email, name, password: 'team-pass-1' }));
+const TO = await reg('boss@studio.co', 'Boss'), CO = await reg('coord@studio.co', 'Coco'), BK = await reg('books@studio.co', 'Bea'), XX = await reg('stranger@x.co', 'Xavier');
+const TOid = sql.prepare("SELECT id FROM users WHERE email = 'boss@studio.co'").get().id;
+const wcall = (path, cookie) => call(path, { headers: { 'X-Workspace': String(TOid) } }, cookie);
+const wpost = (path, body, cookie) => call(path, { method: 'POST', body: JSON.stringify(body), headers: { 'X-Workspace': String(TOid) } }, cookie);
+await post('/api/me/docs/company', { data: { profile: { name: 'Studio Films' } }, version: 0 }, TO);
+await post('/api/me/docs/planner', { data: { team: [], bookings: [] }, version: 0 }, TO);
+await post('/api/me/docs/books', { data: { invoices: [] }, version: 0 }, TO);
+r = await post('/api/projects', { title: 'Studio ad' }, TO); const SP = (await r.json()).project;
+t('team: bad email refused', (await post('/api/team', { email: 'nope', role: 'producer' }, TO)).status === 400);
+t('team: add coordinator', (await post('/api/team', { email: 'COORD@studio.co', role: 'coordinator', name: 'Coco' }, TO)).status === 200);
+t('team: add bookkeeper', (await post('/api/team', { email: 'books@studio.co', role: 'bookkeeper' }, TO)).status === 200);
+let tl = await (await call('/api/team', {}, TO)).json();
+t('team: list shows both, joined', tl.members.length === 2 && tl.members.every((m) => m.joined) && tl.allowed === true);
+let cme = await (await call('/api/me', {}, CO)).json();
+t('team: workspace listed with company name + role', cme.workspaces.length === 1 && cme.workspaces[0].name === 'Studio Films' && cme.workspaces[0].role === 'coordinator' && cme.workspaces[0].owner === TOid);
+t('team: stranger with header refused', (await wcall('/api/projects', XX)).status === 403);
+t('team: stranger cannot read owner docs', (await wcall('/api/me/docs/planner', XX)).status === 403);
+t('team: coordinator sees owner projects', (await (await wcall('/api/projects', CO)).json()).projects.some((p) => p.id === SP.id && p.role === 'editor'));
+t('team: coordinator without header sees only own', (await (await call('/api/projects', {}, CO)).json()).projects.length === 0);
+t('team: coordinator edits project script', (await wpost(`/api/projects/${SP.id}/docs/script`, { data: { elements: [] }, version: 0 }, CO)).status === 200);
+t('team: coordinator cannot delete project', (await wpost(`/api/projects/${SP.id}/delete`, {}, CO)).status === 403);
+let pr = await (await wcall('/api/me/docs/planner', CO)).json();
+t('team: coordinator reads owner planner (change)', pr.access === 'w' && Array.isArray(pr.data.team));
+t('team: coordinator saves owner planner', (await wpost('/api/me/docs/planner', { data: { team: [{ name: 'Gaffer' }], bookings: [] }, version: pr.version }, CO)).status === 200
+  && JSON.parse(sql.prepare("SELECT data FROM user_docs WHERE user_id = ? AND kind = 'planner'").get(TOid).data).team[0].name === 'Gaffer');
+t('team: coordinator cannot see invoices', (await wcall('/api/me/docs/books', CO)).status === 403);
+t('team: coordinator company is look-only', (await (await wcall('/api/me/docs/company', CO)).json()).access === 'r' && (await wpost('/api/me/docs/company', { data: {}, version: 1 }, CO)).status === 403);
+t('team: prefs stay personal', (await wpost('/api/me/docs/prefs', { data: { hotkeys: { x: 1 } }, version: 0 }, CO)).status === 200 && !sql.prepare("SELECT 1 FROM user_docs WHERE user_id = ? AND kind = 'prefs'").get(TOid));
+r = await wpost('/api/projects', { title: 'Made by Coco' }, CO); const CP = (await r.json()).project;
+t('team: coordinator creates project for the owner', r.status === 200 && sql.prepare('SELECT user_id FROM projects WHERE id = ?').get(CP.id).user_id === TOid);
+t('team: bookkeeper is viewer on projects', (await wpost(`/api/projects/${SP.id}/docs/script`, { data: {}, version: 1 }, BK)).status === 403 && (await wcall(`/api/projects/${SP.id}/docs/script`, BK)).status === 200);
+t('team: bookkeeper cannot create projects', (await wpost('/api/projects', { title: 'Nope' }, BK)).status === 403);
+t('team: bookkeeper edits invoices', (await wpost('/api/me/docs/books', { data: { invoices: [{ no: 'INV-1' }] }, version: 1 }, BK)).status === 200);
+t('team: bookkeeper planner is look-only', (await wpost('/api/me/docs/planner', { data: {}, version: 2 }, BK)).status === 403);
+t('team: bookkeeper cannot see contracts', (await wcall('/api/me/docs/contracts', BK)).status === 403 && (await wcall('/api/contracts/sign', BK)).status === 403);
+t('team: bookkeeper cannot send booking requests', (await wpost('/api/planner/requests', { ref: 'x', name: 'A' }, BK)).status === 403);
+// Files: a team member uploads into the owner's space; the owner (and ?ws= links) can read it
+const tf = await call('/api/me/files', { method: 'POST', body: new Uint8Array([37, 80, 68, 70]), headers: { 'Content-Type': 'application/pdf', 'X-Workspace': String(TOid) } }, BK);
+const tfName = (await tf.json()).name;
+t('team: file goes to owner storage', store.has(`u${TOid}/${tfName}`));
+t('team: owner reads it; member via ?ws=', (await call('/api/me/files/' + tfName, {}, TO)).status === 200 && (await call(`/api/me/files/${tfName}?ws=${TOid}`, {}, CO)).status === 200);
+t('team: stranger cannot read it via ?ws=', (await call(`/api/me/files/${tfName}?ws=${TOid}`, {}, XX)).status === 403);
+// Activity
+let act = await (await call('/api/activity', {}, TO)).json();
+t('activity: owner sees team edits + new project', act.items.some((i) => i.kind === 'edit' && i.actor === 'Coco' && i.ref === 'script') && act.items.some((i) => i.kind === 'edit_doc' && i.ref === 'books' && i.actor === 'Bea') && act.items.some((i) => i.kind === 'new_project'));
+t('activity: unread counted', act.unread >= 3);
+await wpost(`/api/projects/${SP.id}/docs/script`, { data: { elements: [1] }, version: 2 }, CO);
+t('activity: autosave throttled', (await (await call('/api/activity', {}, TO)).json()).items.filter((i) => i.kind === 'edit' && i.project === SP.id && i.actor === 'Coco').length === 1);
+await post(`/api/projects/${SP.id}/comments`, { text: 'Love the opening', scene: '' }, TO);
+let ca = await (await wcall('/api/activity', CO)).json();
+t('activity: coordinator sees owner comment, not own edits', ca.items.some((i) => i.kind === 'comment' && i.data.text === 'Love the opening') && !ca.items.some((i) => i.actor === 'Coco'));
+t('activity: bookkeeper does not see planner/contract areas', (await (await wcall('/api/activity', BK)).json()).items.every((i) => ['project', 'books', 'expenses', 'company', 'people', 'planner', 'pipeline', 'ptemplates'].includes(i.area)));
+t('activity: mark seen', (await post('/api/activity', {}, TO)).status === 200 && (await (await call('/api/activity', {}, TO)).json()).unread === 0);
+// Crew confirmation lands in the owner's feed
+const trq = await (await wpost('/api/planner/requests', { ref: 'b1', name: 'Grip Gert', info: { label: 'Studio ad', start: '2027-01-10' } }, CO)).json();
+t('team: coordinator request stored under owner', sql.prepare('SELECT owner_id FROM requests WHERE token = ?').get(trq.token).owner_id === TOid);
+await call('/api/confirm/' + trq.token, { method: 'POST', body: JSON.stringify({ answer: 'yes' }), headers: { 'Content-Type': 'application/json' } });
+act = await (await call('/api/activity', {}, TO)).json();
+t('activity: crew confirmation in feed', act.unread === 1 && act.items[0].kind === 'confirm' && act.items[0].actor === 'Grip Gert' && act.items[0].data.label === 'Studio ad');
+// Removing / leaving
+t('team: member leaves', (await post('/api/team/remove', { owner: TOid }, BK)).status === 200 && (await wcall('/api/me/docs/books', BK)).status === 403);
+t('team: owner removes coordinator', (await post('/api/team/remove', { email: 'coord@studio.co' }, TO)).status === 200 && (await wcall('/api/projects', CO)).status === 403 && (await call(`/api/projects/${SP.id}`, {}, CO)).status === 404);
+await post('/api/team', { email: 'coord@studio.co', role: 'producer' }, TO);
+sql.prepare('UPDATE users SET trial_ends = ? WHERE id = ?').run(Date.now() - 1000, TOid);
+t('team: workspace closes when owner has no Pro', (await wcall('/api/projects', CO)).status === 403 && (await (await call('/api/me', {}, CO)).json()).workspaces.length === 0);
+t('team: adding needs Pro', (await post('/api/team', { email: 'new@studio.co', role: 'producer' }, TO)).status === 402);
+
 // Account deletion
 r = await post('/api/projects', { title: 'B film' }, B); const PB = (await r.json()).project;
 await post(`/api/projects/${PB.id}/docs/script`, { data: { elements: [] }, version: 0 }, B);
