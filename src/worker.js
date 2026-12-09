@@ -10,9 +10,9 @@ const TRIAL_DAYS = 14;         // every new account gets Pro features (not unlim
 const MAX_MEMBERS = 50;        // team members per project
 const COOKIE = 'draaiboek_session';
 const MAX_DOC_BYTES = 2_000_000; // ~2 MB of JSON per document (a feature script is ~150 KB)
-export const DOC_KINDS = new Set(['script', 'beats', 'breakdown', 'shots', 'storyboard', 'schedule', 'callsheets', 'budget', 'contacts']);
+export const DOC_KINDS = new Set(['script', 'beats', 'breakdown', 'shots', 'storyboard', 'schedule', 'callsheets', 'budget', 'contacts', 'post']);
 // Images live in the R2 bucket bound as FILES, under p<projectId>/<random name>
-export const USER_DOC_KINDS = new Set(['planner', 'prefs', 'books', 'people', 'company', 'pipeline', 'contracts', 'locations']); // prefs: shortcuts; books: quotes + invoices; people: address book; company: company details + documents
+export const USER_DOC_KINDS = new Set(['planner', 'prefs', 'books', 'people', 'company', 'pipeline', 'contracts', 'locations', 'expenses', 'ptemplates']); // prefs: shortcuts; books: quotes + invoices; people: address book; company: company details + documents
 const MAIL_MAX_RECIPIENTS = 60;
 const MAIL_PER_DAY = 150;
 export const PROJECT_KINDS = new Set(['feature', 'short', 'episode', 'music_video', 'commercial', 'documentary', 'other']);
@@ -892,7 +892,7 @@ async function api(request, env, url) {
     const projects = (await allProjects(db, u)).slice(0, 200);
     const out = [];
     for (const { p, role } of projects) {
-      const docs = (await db.prepare("SELECT kind, data FROM docs WHERE project_id = ? AND kind IN ('script', 'breakdown', 'schedule', 'contacts')").bind(p.id).all()).results;
+      const docs = (await db.prepare("SELECT kind, data FROM docs WHERE project_id = ? AND kind IN ('script', 'breakdown', 'schedule', 'contacts', 'post')").bind(p.id).all()).results;
       out.push({ ...publicProject(p, role), docs: Object.fromEntries(docs.map((d) => [d.kind, JSON.parse(d.data)])) });
     }
     return json({ projects: out });

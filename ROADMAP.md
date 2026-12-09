@@ -97,4 +97,6 @@
 - [x] Business batch 1: Quotes & invoices (VAT, payments, PDF tax invoices, fill from budget/bookings), Address book (import, push to projects/planner), Company details + documents with expiry warnings
 - [x] Business batch 2: Clients pipeline, Contracts & releases (e-sign on phone, POPIA consent, audit trail), Locations library
 - [x] Admin → Help guide (every feature documented; updated with every change) + i18n duplicate/missing check (tools/check-i18n.mjs)
+- [x] Round 1: Post-production per project (cuts, client feedback notes, feedback rounds, deliverables on the Overview), Expenses & profit (receipts, VAT, pay-backs, profit per project), Project templates (7 built-in + save your own)
+- [ ] Round 2: Activity feed + notifications (bell, unread count), Team logins with roles (producer, coordinator, bookkeeper)
 - [ ] Public help section (from the same guide, translated to Afrikaans)

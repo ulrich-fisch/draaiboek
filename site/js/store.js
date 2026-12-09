@@ -47,7 +47,7 @@
       if (body.meta && m[2] === 'script') { p.pages = body.meta.pages || 0; p.scenes = body.meta.scenes || 0; }
       persist(); return { ok: true, version };
     }
-    if (path === '/api/planner') return { projects: db.projects.map((p) => ({ ...p, docs: Object.fromEntries(['script', 'breakdown', 'schedule', 'contacts'].map((k) => [k, (db.docs[p.id + ':' + k] || {}).data]).filter(([, v]) => v)) })) };
+    if (path === '/api/planner') return { projects: db.projects.map((p) => ({ ...p, docs: Object.fromEntries(['script', 'breakdown', 'schedule', 'contacts', 'post'].map((k) => [k, (db.docs[p.id + ':' + k] || {}).data]).filter(([, v]) => v)) })) };
     if ((m = path.match(/^\/api\/me\/docs\/([a-z]+)$/))) {
       const k = 'user:' + m[1];
       if (method === 'GET') return db.docs[k] || { data: null, version: 0 };
