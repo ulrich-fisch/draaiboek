@@ -783,6 +783,9 @@ You may be offline. Keep the page open; it saves as soon as the connection is ba
 ## "The server is having a moment"
 The site was just updated and is getting its database ready, which takes a few seconds the first time. Draaiboek keeps trying by itself (you see a countdown) and opens as soon as the server is back; you can also click \`Try again\`. If it stays for more than a few minutes, let the site owner know.
 
+## "The server is still getting ready"
+Same cause, shown on a single page or button instead of the whole app. Draaiboek already asks again a few times by itself before showing it; wait a few seconds and try again.
+
 ## Someone else changed it
 If the same document was changed on another device or by a teammate, Draaiboek shows the newest version instead of overwriting their work.
 
@@ -800,6 +803,7 @@ A link stops working when a new one is made, when it is cancelled, or (for shari
   sec('new', '✨', "What's new", [
     art('log', 'Changes, newest first', '2026-12-10', `
 ## 10 December 2026
+- Steadier start after an update: pages wait and ask again while the server gets ready, instead of showing "Something went wrong".
 - Video review in Post-production: upload cuts, comment at the exact frame (with ranges and drawings), reply and tick off comments, send clients a review link to comment and approve without an account, and export comments as DaVinci Resolve markers, CSV, PDF or the notes list. Storage per plan: Free 2 GB, Solo 100 GB, Studio 500 GB, Broadcaster 2 TB.
 - New plans: Free, Solo, Studio (3 team logins, add more) and Broadcaster, monthly or yearly (2 months free), with prices in rand or dollars. Tools your plan doesn't include show a 🔒 and open look only.
 - Admin can give any plan, with extra team logins, as a gift.
