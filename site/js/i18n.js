@@ -32,6 +32,7 @@
       err_title_needed: 'Every project needs a title. Even “Untitled” is a title.',
       err_too_large: 'This document is too large to save.',
       err_network: 'Can’t reach the server. Check your connection.',
+      err_starting: 'The server is still getting ready (probably just updated). Give it a few seconds and try again.',
       err_generic: 'Something went wrong. Cut! Let’s try that again.',
       // Dashboard
       my_projects: 'My projects', new_project: 'New project', no_projects_title: 'Your slate is clean.',
@@ -598,6 +599,7 @@
       err_title_needed: 'Elke projek het ’n titel nodig. Selfs “Sonder titel” is ’n titel.',
       err_too_large: 'Hierdie dokument is te groot om te stoor.',
       err_network: 'Kan nie die bediener bereik nie. Kyk na jou verbinding.',
+      err_starting: 'Die bediener maak nog gereed (waarskynlik pas opgedateer). Gee dit ’n paar sekondes en probeer weer.',
       err_generic: 'Iets het skeefgeloop. Sny! Kom ons probeer weer.',
       my_projects: 'My projekte', new_project: 'Nuwe projek', no_projects_title: 'Jou klapbord is skoon.',
       no_projects_body: 'Elke groot produksie begin met ’n leë bladsy. Skep jou eerste projek.',

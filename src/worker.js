@@ -135,16 +135,33 @@ async function addColumns(db, cols) {
 }
 
 let ready;
+let lastInitError = '';
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+async function schemaNow(db) {
+  // Ask a few times: a single hiccup talking to the database shouldn't send us into a full migration
+  let err;
+  for (let i = 0; i < 3; i++) {
+    try { const v = await db.prepare("SELECT value FROM settings WHERE key = 'schema'").first(); return v ? v.value : ''; }
+    catch (e) { err = e; if (/no such table/i.test(String(e && e.message))) return ''; await pause(150 * (i + 1)); }
+  }
+  throw err;
+}
 function init(db) {
   if (!ready) {
     ready = (async () => {
+      let have = null;
+      try { have = await schemaNow(db); } catch (e) { have = null; lastInitError = 'read: ' + String((e && e.message) || e); }
+      if (have === SCHEMA) return;
       try {
-        const v = await db.prepare("SELECT value FROM settings WHERE key = 'schema'").first();
-        if (v && v.value === SCHEMA) return;
-      } catch { /* first run: tables don't exist yet */ }
-      await migrate(db);
-      await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('schema', ?)").bind(SCHEMA).run();
-    })().catch((e) => { ready = null; throw e; });
+        await migrate(db);
+        await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('schema', ?)").bind(SCHEMA).run();
+      } catch (e) {
+        // Another visitor may have finished the upgrade meanwhile: that's fine
+        if ((await schemaNow(db).catch(() => '')) === SCHEMA) return;
+        lastInitError = 'migrate: ' + String((e && e.message) || e);
+        throw e;
+      }
+    })().then(() => { lastInitError = ''; }, (e) => { ready = null; console.error('init failed', lastInitError); throw e; });
   }
   return ready;
 }
@@ -474,7 +491,13 @@ function buildIcs(ownerName, row) {
 async function api(request, env, url) {
   if (!env.DB) return fail('unavailable', 503);
   curEnv = env;
-  try { await init(env.DB); } catch { return json({ error: 'starting' }, 503, { 'Retry-After': '3' }); }
+  // Health check (no sign-in, no start-up step): says whether the database answers. Used to diagnose "starting" errors.
+  if (url.pathname === '/api/health') {
+    const out = { ok: true, schema: SCHEMA, db: 'ok', stored: null, init: lastInitError || null };
+    try { out.stored = await schemaNow(env.DB); } catch (e) { out.ok = false; out.db = String((e && e.message) || e).slice(0, 300); }
+    return json(out, out.ok ? 200 : 503, { 'Cache-Control': 'no-store' });
+  }
+  try { await init(env.DB); } catch { return json({ error: 'starting', detail: lastInitError.slice(0, 300) }, 503, { 'Retry-After': '3' }); }
   const db = env.DB;
   const path = url.pathname;
   const post = request.method === 'POST';
@@ -1178,7 +1201,7 @@ export default {
     const url = new URL(request.url);
     let res;
     if (url.pathname.startsWith('/api/')) {
-      try { res = await api(request, env, url); } catch (e) { res = fail('server_error', 500); }
+      try { res = await api(request, env, url); } catch (e) { console.error('api error', url.pathname, e && e.stack || e); res = fail('server_error', 500); }
     } else res = env.ASSETS ? await env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
     if (env.STAGE === 'dev') { // keep the test site out of search engines
       res = new Response(res.body, res);

@@ -80,12 +80,18 @@
 
   async function request(method, path, body) {
     if (mode === 'local') return local(method, path, body);
-    let r;
-    try {
-      r = await fetch(path, { method, credentials: 'same-origin', headers: wsHeaders(body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
-    } catch (e) { throw err('network', 0); }
-    let data = null;
-    try { data = await r.json(); } catch (e) { /* not JSON */ }
+    let r, data;
+    // "starting" = the server is getting its database ready (e.g. right after an update) and did nothing yet:
+    // safe to ask again, so wait a moment and retry a few times before showing an error
+    for (let i = 0; ; i++) {
+      try {
+        r = await fetch(path, { method, credentials: 'same-origin', headers: wsHeaders(body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
+      } catch (e) { throw err('network', 0); }
+      data = null;
+      try { data = await r.json(); } catch (e) { /* not JSON */ }
+      if (r.status === 503 && data && data.error === 'starting' && i < 4) { await new Promise((ok) => setTimeout(ok, 1500 * (i + 1))); continue; }
+      break;
+    }
     if (!r.ok) { lostWorkspace(data); throw err((data && data.error) || 'generic', r.status, { data }); }
     return data;
   }
