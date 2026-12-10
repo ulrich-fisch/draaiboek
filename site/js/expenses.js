@@ -237,7 +237,13 @@
       try { const r = await Store.loadDoc(pid, 'budget'); const b = r && r.data; if (b && b.sections) { const lt = (l) => num(l.qty || (l.unit === 'flat' ? 1 : 0)) * num(l.rate); const sub = b.sections.reduce((a, s) => a + (s.lines || []).reduce((x, l) => x + lt(l), 0), 0); budgets[pid] = r2(sub * (1 + num(b.contingency) / 100)); } } catch (e) { /* no budget access */ }
       return budgets[pid];
     }
+    function upsell(icon, title, body) {
+      const e = h('div', 'empty gr-empty'); e.append(h('div', 'clap', icon), h('h2', '', title), h('p', 'muted', body));
+      if (!(App.user && App.user.ws)) { const b = h('button', 'btn', t('pn_see_plans')); b.onclick = () => App.plansDialog('', 'studio'); e.appendChild(b); }
+      root.appendChild(e);
+    }
     function drawProfit() {
+      if (!App.hasStudio()) { upsell('📈', t('pn_studio_feature', { f: t('ex_tab_profit') }), t('ex_profit_upsell')); return; }
       const calc = window.Books ? Books.calc : () => ({ net: 0, total: 0, paid: 0 });
       const tgs = new Set();
       (books.invoices || []).forEach((d) => d.target && tgs.add(d.target));

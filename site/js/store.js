@@ -122,7 +122,7 @@
     },
     adminOverview: () => request('GET', '/api/admin/overview'),
     adminUsers: (q) => request('GET', '/api/admin/users?q=' + encodeURIComponent(q || '')).then((r) => r.users),
-    adminAction: (id, action, days) => request('POST', '/api/admin/users/' + id, { action, days }),
+    adminAction: (id, action, days, extra) => request('POST', '/api/admin/users/' + id, { action, days, ...(extra || {}) }),
     register: (b) => request('POST', '/api/register', b),
     login: (b) => request('POST', '/api/login', b),
     logout: () => request('POST', '/api/logout', {}),
@@ -156,7 +156,7 @@
     addComment: (id, scene, text) => request('POST', `/api/projects/${id}/comments`, { scene, text }).then((r) => r.comment),
     resolveComment: (id, cid, resolved) => request('POST', `/api/projects/${id}/comments/${cid}/resolve`, { resolved }),
     deleteComment: (id, cid) => request('POST', `/api/projects/${id}/comments/${cid}/delete`, {}),
-    checkout: (plan) => request('POST', '/api/billing/checkout', { plan }),
+    checkout: (choice) => request('POST', '/api/billing/checkout', choice), // { plan, period, cur, seats }
     cancelPlan: () => request('POST', '/api/billing/cancel', {}),
     // Images: on the server they go to file storage; in local mode they stay inside the document as small data URLs
     async uploadImage(id, blob) {

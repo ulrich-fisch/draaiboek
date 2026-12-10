@@ -2,12 +2,33 @@
 // Ported from Stroom. Keys come from Cloudflare secrets, never from the code.
 import { createHash } from 'node:crypto';
 
-// Draaiboek Pro prices (rand). PLACEHOLDERS until Ulrich decides: change here and in site/js/i18n.js (plan_price_*).
-// frequency 3 = monthly, 6 = annually. No PayFast trial: every new account already gets a 14-day Pro trial in the app.
-export const PLANS = {
-  monthly: { item: 'Draaiboek Pro (monthly)', recurring: '99.00', frequency: '3', trialDays: 0, allowed: ['99.00'] },
-  annual:  { item: 'Draaiboek Pro (annual)',  recurring: '990.00', frequency: '6', trialDays: 0, allowed: ['990.00'] },
+// Draaiboek plans and prices. Change prices HERE only: the app reads them from /api/me.
+// PayFast only charges in rand. Dollar prices are for international visitors: PayFast then charges the fixed rand amount
+// in `usdZar` (roughly the dollar price at R16.50/$) and the buyer's bank converts it. Proper dollar billing (e.g. Paddle) can come later.
+// Studio includes 3 team logins; extra logins are the `seat` price each. No PayFast trial: every new account gets a 14-day trial in the app.
+export const PRICES = {
+  solo:   { zar: { monthly: 149, annual: 1490 }, usd: { monthly: 12, annual: 120 }, usdZar: { monthly: 199, annual: 1990 } },
+  studio: { zar: { monthly: 449, annual: 4490 }, usd: { monthly: 35, annual: 350 }, usdZar: { monthly: 579, annual: 5790 } },
+  seat:   { zar: { monthly: 79, annual: 790 },   usd: { monthly: 6, annual: 60 },    usdZar: { monthly: 99, annual: 990 } },
 };
+export const PAID_PLANS = ['solo', 'studio', 'broadcaster'];
+export const MAX_SEATS = 22; // extra team logins on Studio (3 included + 22 = the 25-person team cap)
+const FREQ = { monthly: '3', annual: '6' };
+
+// A checkout choice as one string, e.g. "studio_annual_usd_2" (Studio, yearly, priced in dollars, 2 extra logins)
+export function planKey({ plan, period, cur, seats }) { return `${plan}_${period}_${cur}_${plan === 'studio' ? Math.max(0, Math.min(MAX_SEATS, Number(seats) || 0)) : 0}`; }
+// …and back: what PayFast charges (always rand), what we show, and the item name
+export function parsePlan(key) {
+  const m = /^(solo|studio)_(monthly|annual)_(zar|usd)_(\d+)$/.exec(String(key || ''));
+  if (!m) return null;
+  const [, plan, period, cur] = m, seats = plan === 'studio' ? Math.min(MAX_SEATS, Number(m[4])) : 0;
+  const zarSide = cur === 'usd' ? 'usdZar' : 'zar';
+  const rand = PRICES[plan][zarSide][period] + seats * PRICES.seat[zarSide][period];
+  const shown = PRICES[plan][cur][period] + seats * PRICES.seat[cur][period];
+  const name = plan === 'solo' ? 'Solo' : 'Studio';
+  const item = `Draaiboek ${name} (${period === 'annual' ? 'yearly' : 'monthly'}${seats ? `, +${seats} logins` : ''})`;
+  return { plan, period, cur, seats, recurring: rand.toFixed(2), shown, item, frequency: FREQ[period], trialDays: 0, allowed: [rand.toFixed(2)] };
+}
 
 // The order PayFast expects fields in when signing
 const FIELD_ORDER = ['merchant_id', 'merchant_key', 'return_url', 'cancel_url', 'notify_url', 'name_first', 'name_last',
@@ -50,8 +71,8 @@ export function saDate(daysAhead = 0, now = Date.now()) {
   return new Date(now + 2 * 3600e3 + daysAhead * 86400e3).toISOString().slice(0, 10);
 }
 
-export function buildCheckout({ cfg, user, orderId, planKey, origin, now }) {
-  const p = PLANS[planKey];
+export function buildCheckout({ cfg, user, orderId, planKey: key, origin, now }) {
+  const p = parsePlan(key);
   // Some characters ('+' in an email, accents or quotes in names) cause PayFast signature errors.
   // Names are cleaned; an unusual email is left out (PayFast then asks the buyer for it).
   const clean = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 .-]/g, '').replace(/\s+/g, ' ').trim();
@@ -105,16 +126,20 @@ export async function processItn({ db, cfg, bodyText, fetchImpl }) {
   if (!order) return { status: 400, note: 'order' };
   if (!(await confirmWithPayfast(cfg, pairs, fetchImpl))) return { status: 400, note: 'confirmation' };
 
-  const plan = PLANS[order.plan];
+  const plan = parsePlan(order.plan);
   const gross = Number(f.amount_gross).toFixed(2);
   if (f.payment_status === 'COMPLETE') {
     if (!plan || !plan.allowed.includes(gross)) return { status: 400, note: 'amount' };
-    await db.prepare("UPDATE users SET plan = 'pro', plan_period = ?, pf_token = ? WHERE id = ?").bind(order.plan, f.token || null, order.user_id).run();
+    const before = await db.prepare('SELECT pf_token FROM users WHERE id = ?').bind(order.user_id).first();
+    await db.prepare('UPDATE users SET plan = ?, plan_period = ?, seats = ?, pf_token = ? WHERE id = ?').bind(plan.plan, order.plan, plan.seats, f.token || null, order.user_id).run();
     await db.prepare("UPDATE orders SET status = 'complete' WHERE id = ?").bind(order.m_payment_id).run();
+    // Changed plan (e.g. Solo → Studio, or more logins)? Stop the old subscription so nobody pays twice.
+    if (before && before.pf_token && f.token && before.pf_token !== f.token) { try { await cancelSubscription(cfg, before.pf_token, fetchImpl); } catch (e) { /* cancel by hand in PayFast */ } }
     return { status: 200, note: 'activated' };
   }
   if (f.payment_status === 'CANCELLED') {
-    await db.prepare("UPDATE users SET plan = 'free', plan_period = NULL, pf_token = NULL WHERE id = ? AND plan = 'pro'").bind(order.user_id).run();
+    // Only the subscription the account is on right now (an old one being stopped after a plan change must not downgrade)
+    await db.prepare("UPDATE users SET plan = 'free', plan_period = NULL, seats = 0, pf_token = NULL WHERE id = ? AND pf_token = ?").bind(order.user_id, f.token || '').run();
     await db.prepare("UPDATE orders SET status = 'cancelled' WHERE id = ?").bind(order.m_payment_id).run();
     return { status: 200, note: 'cancelled' };
   }

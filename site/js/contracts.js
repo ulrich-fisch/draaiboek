@@ -268,7 +268,10 @@
         Object.assign(c, { token: r.token, status: 'sent', sentAt: Date.now(), viewedAt: null, signedAt: null, signedName: '' });
         changed();
         Production.toast(r.emailed ? t('ct_sent_email', { e: c.email }) : t('ct_sent_link'));
-      } catch (e) { Production.toast(e.code === 'pro_required' ? t('ct_pro') : Production.errText(e)); }
+      } catch (e) {
+        if (e.code === 'sign_limit') { App.plansDialog(t('err_sign_limit'), 'studio'); return; }
+        Production.toast(e.code === 'pro_required' ? t('ct_pro') : Production.errText(e));
+      }
     }
     function countersign(c) {
       const f = h('div', 'form');

@@ -2,7 +2,7 @@
 // Accounts, sessions, projects and project documents (script, breakdown, schedule ...).
 // Static pages come from ./site via the ASSETS binding; this file only answers /api/*.
 
-import { config as payfastConfig, buildCheckout, processItn, cancelSubscription, PLANS } from './payfast.js';
+import { config as payfastConfig, buildCheckout, processItn, cancelSubscription, PRICES, PAID_PLANS, MAX_SEATS, planKey, parsePlan } from './payfast.js';
 
 const SESSION_DAYS = 30;
 const FREE_PROJECT_LIMIT = 3;  // own projects on the free plan and during the trial
@@ -28,7 +28,7 @@ export const PROJECT_KINDS = new Set(['feature', 'short', 'episode', 'music_vide
 const enc = new TextEncoder();
 
 // Bump this whenever a CREATE/ALTER below changes. The database remembers which version it has.
-const SCHEMA = '2026-12-09+team';
+const SCHEMA = '2026-12-10+plans';
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -119,7 +119,7 @@ async function migrate(db) {
       PRIMARY KEY (project_id, kind))`),
   ]);
   // Columns added after the first release (existing databases get them here)
-  await addColumns(db, [['users', 'plan_period', 'TEXT'], ['users', 'pf_token', 'TEXT'], ['users', 'trial_ends', 'INTEGER']]);
+  await addColumns(db, [['users', 'plan_period', 'TEXT'], ['users', 'pf_token', 'TEXT'], ['users', 'trial_ends', 'INTEGER'], ['users', 'seats', 'INTEGER']]);
 }
 
 async function addColumns(db, cols) {
@@ -153,7 +153,7 @@ async function getUser(request, db) {
   const token = cookieValue(request, COOKIE);
   if (!token) return null;
   return (await db.prepare(
-    `SELECT u.id, u.email, u.name, u.plan, u.lang, u.plan_period, u.pf_token, u.trial_ends FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.email, u.name, u.plan, u.lang, u.plan_period, u.pf_token, u.trial_ends, u.seats FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`).bind(await sha256(token), Date.now()).first()) || null;
 }
 
@@ -181,25 +181,55 @@ async function ownProject(db, userId, id) {
 }
 // The project plus the caller's role on it: owner | editor | viewer. null = no access.
 async function accessProject(db, u, id) {
-  const p = await db.prepare('SELECT p.*, o.name AS owner_name, o.email AS owner_email, o.plan AS owner_plan, o.trial_ends AS owner_trial_ends FROM projects p JOIN users o ON o.id = p.user_id WHERE p.id = ?').bind(id).first();
+  const p = await db.prepare('SELECT p.*, o.name AS owner_name, o.email AS owner_email, o.plan AS owner_plan, o.trial_ends AS owner_trial_ends, o.seats AS owner_seats FROM projects p JOIN users o ON o.id = p.user_id WHERE p.id = ?').bind(id).first();
   if (!p) return null;
   if (p.user_id === u.id) return { p, role: 'owner' };
   const m = await db.prepare('SELECT role FROM members WHERE project_id = ? AND email = ?').bind(id, u.email).first();
   if (m && m.role === 'editor') return { p, role: 'editor' };
   // Company team logins see all of the owner's projects (while the owner has Pro or a trial)
   const t = await db.prepare('SELECT role FROM team WHERE owner_id = ? AND email = ?').bind(p.user_id, u.email).first();
-  if (t && proFeatures({ plan: p.owner_plan, email: p.owner_email, trial_ends: p.owner_trial_ends }, curEnv)) return { p, role: ROLE_PROJECT[t.role] || 'viewer', team: t.role };
+  if (t && await teamSeatOk(db, { id: p.user_id, plan: p.owner_plan, email: p.owner_email, trial_ends: p.owner_trial_ends, seats: p.owner_seats }, u.email, curEnv)) return { p, role: ROLE_PROJECT[t.role] || 'viewer', team: t.role };
   return m ? { p, role: m.role } : null;
 }
 const canEdit = (a) => !!a && (a.role === 'owner' || a.role === 'editor');
 // Pro = paid plan, or the owner of this Draaiboek installation (OWNER_EMAIL secret)
-const isPro = (u, env) => u.plan === 'pro' || (!!env.OWNER_EMAIL && u.email === String(env.OWNER_EMAIL).trim().toLowerCase());
+const isOwner = (u, env) => !!env.OWNER_EMAIL && u.email === String(env.OWNER_EMAIL).trim().toLowerCase();
+// The plan someone pays for (or was given). 'pro' is the single paid plan from before the plans were split: it counts as Studio.
+const paidPlan = (u) => (u.plan === 'pro' ? 'studio' : PAID_PLANS.includes(u.plan) ? u.plan : null);
+// Unlimited projects: any paid plan (Solo, Studio, Broadcaster) or the owner of this installation
+const isPro = (u, env) => !!paidPlan(u) || isOwner(u, env);
 // Trial: Pro features (sharing, team planner) for 14 days after sign-up, but still capped at 3 projects
 // Admin = the owner of this installation (OWNER_EMAIL) plus anyone listed in ADMIN_EMAILS (comma separated)
 const adminEmails = (env) => [env.OWNER_EMAIL, ...String(env.ADMIN_EMAILS || '').split(',')].map((e) => String(e || '').trim().toLowerCase()).filter(Boolean);
 const isAdmin = (u, env) => !!u && adminEmails(env).includes(u.email);
 const inTrial = (u) => !!u.trial_ends && u.trial_ends > Date.now();
-const proFeatures = (u, env) => isPro(u, env) || inTrial(u);
+const proFeatures = (u, env) => isPro(u, env) || inTrial(u); // sharing, calendar links, booking requests, e-signatures
+// What each plan includes. docs = per-user documents it may change (others can still be opened, look only);
+// team = company team logins (Studio/Broadcaster add the paid extra seats); signs = e-signature requests a month (null = no limit).
+const SOLO_DOCS = ['prefs', 'ptemplates', 'planner', 'books', 'people', 'company', 'contracts', 'locations', 'expenses'];
+const ALL_DOCS = [...SOLO_DOCS, 'pipeline'];
+const PLAN_FEATURES = {
+  free: { docs: ['prefs', 'ptemplates'], team: 0, signs: 0, studio: false },
+  solo: { docs: SOLO_DOCS, team: 0, signs: 5, studio: false },
+  trial: { docs: ALL_DOCS, team: 3, signs: 5, studio: true },
+  studio: { docs: ALL_DOCS, team: 3, signs: null, studio: true },
+  broadcaster: { docs: ALL_DOCS, team: 10, signs: null, studio: true },
+};
+const planOf = (u, env) => (isOwner(u, env) ? 'broadcaster' : paidPlan(u) || (inTrial(u) ? 'trial' : 'free'));
+function featuresOf(u, env) {
+  const plan = planOf(u, env), f = PLAN_FEATURES[plan];
+  const team = f.team ? Math.min(MAX_TEAM, f.team + (plan === 'studio' || plan === 'broadcaster' ? Number(u.seats) || 0 : 0)) : 0;
+  return { plan, docs: f.docs, team, signs: f.signs, studio: f.studio };
+}
+// Is this team login inside the owner's plan? (the first N people added count; after a downgrade the rest wait)
+async function teamSeatOk(db, owner, email, env) {
+  const limit = featuresOf(owner, env).team;
+  if (!limit) return false;
+  const me = await db.prepare('SELECT created_at FROM team WHERE owner_id = ? AND email = ?').bind(owner.id, email).first();
+  if (!me) return false;
+  const n = await db.prepare('SELECT COUNT(*) AS n FROM team WHERE owner_id = ? AND (created_at < ? OR (created_at = ? AND email < ?))').bind(owner.id, me.created_at, me.created_at, email).first();
+  return n.n < limit;
+}
 async function allProjects(db, u, ws) {
   if (ws) { // working in someone's company workspace: their projects, with the role's access
     const rows = (await db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC LIMIT 500').bind(ws.owner.id).all()).results;
@@ -218,18 +248,20 @@ let curEnv = {}; // the Worker's env for helpers that need it (OWNER_EMAIL for P
 async function workspaceOf(db, request, u, env, url) {
   const id = Number(request.headers.get('X-Workspace') || (url && url.searchParams.get('ws')) || 0);
   if (!id || id === u.id) return null;
-  const row = await db.prepare('SELECT t.role, o.id, o.email, o.name, o.plan, o.trial_ends FROM team t JOIN users o ON o.id = t.owner_id WHERE t.owner_id = ? AND t.email = ?').bind(id, u.email).first();
-  if (!row || !proFeatures(row, env) || !ROLE_DOCS[row.role]) return false;
-  return { owner: { id: row.id, email: row.email, name: row.name, plan: row.plan, trial_ends: row.trial_ends }, role: row.role };
+  const row = await db.prepare('SELECT t.role, o.id, o.email, o.name, o.plan, o.trial_ends, o.seats FROM team t JOIN users o ON o.id = t.owner_id WHERE t.owner_id = ? AND t.email = ?').bind(id, u.email).first();
+  if (!row || !ROLE_DOCS[row.role] || !(await teamSeatOk(db, row, u.email, env))) return false;
+  return { owner: { id: row.id, email: row.email, name: row.name, plan: row.plan, trial_ends: row.trial_ends, seats: row.seats }, role: row.role };
 }
 // Workspaces (company teams) this person belongs to, for the switcher
 async function workspacesFor(db, u, env) {
-  const rows = (await db.prepare('SELECT t.owner_id, t.role, o.name, o.email, o.plan, o.trial_ends FROM team t JOIN users o ON o.id = t.owner_id WHERE t.email = ? AND t.owner_id != ?').bind(u.email, u.id).all()).results;
+  const rows = (await db.prepare('SELECT t.owner_id AS id, t.owner_id, t.role, o.name, o.email, o.plan, o.trial_ends, o.seats FROM team t JOIN users o ON o.id = t.owner_id WHERE t.email = ? AND t.owner_id != ?').bind(u.email, u.id).all()).results;
   const out = [];
-  for (const r of rows.filter((x) => proFeatures(x, env) && ROLE_DOCS[x.role])) {
+  for (const r of rows.filter((x) => ROLE_DOCS[x.role])) {
+    if (!(await teamSeatOk(db, r, u.email, env))) continue;
     let company = '';
     try { const c = await db.prepare("SELECT data FROM user_docs WHERE user_id = ? AND kind = 'company'").bind(r.owner_id).first(); company = c ? ((JSON.parse(c.data) || {}).profile || {}).name || '' : ''; } catch (e) { /* no company details */ }
-    out.push({ owner: r.owner_id, name: company || r.name || r.email, person: r.name || r.email, role: r.role });
+    const f = featuresOf(r, env);
+    out.push({ owner: r.owner_id, name: company || r.name || r.email, person: r.name || r.email, role: r.role, features: { plan: f.plan, docs: f.docs, studio: f.studio } });
   }
   return out;
 }
@@ -467,11 +499,13 @@ async function api(request, env, url) {
   if (path === '/api/me' && !post) {
     const u = await getUser(request, db);
     if (!u) return fail('signed_out', 401);
-    return json({ email: u.email, name: u.name, plan: isPro(u, env) ? 'pro' : inTrial(u) ? 'trial' : 'free', paid: u.plan === 'pro', plan_period: u.plan_period || null, lang: u.lang,
+    const feat = featuresOf(u, env);
+    return json({ email: u.email, name: u.name, plan: feat.plan, paid: !!paidPlan(u), plan_period: u.plan_period || null, seats: Number(u.seats) || 0, lang: u.lang,
+      features: feat, max_seats: MAX_SEATS, contact: env.CONTACT_EMAIL || env.OWNER_EMAIL || '',
       trial_ends: u.trial_ends || null, trial_days_left: inTrial(u) ? Math.ceil((u.trial_ends - Date.now()) / 86400000) : 0,
       admin: isAdmin(u, env), stage: env.STAGE || 'live', id: u.id, workspaces: await workspacesFor(db, u, env),
       limits: { projects: isPro(u, env) ? null : FREE_PROJECT_LIMIT }, payments: !!payfastConfig(env),
-      prices: Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, { amount: v.recurring, trial_days: v.trialDays }])) });
+      prices: PRICES });
   }
 
   if (path === '/api/register' && post) {
@@ -633,9 +667,10 @@ async function api(request, env, url) {
     if (path === '/api/admin/overview' && !post) {
       return json({
         users: await one('SELECT COUNT(*) AS n FROM users'),
-        paid: await one("SELECT COUNT(*) AS n FROM users WHERE plan = 'pro' AND COALESCE(plan_period, '') <> 'gift'"),
-        gifted: await one("SELECT COUNT(*) AS n FROM users WHERE plan = 'pro' AND plan_period = 'gift'"),
-        trials: await one("SELECT COUNT(*) AS n FROM users WHERE plan <> 'pro' AND trial_ends > ?", now),
+        paid: await one("SELECT COUNT(*) AS n FROM users WHERE plan IN ('pro', 'solo', 'studio', 'broadcaster') AND COALESCE(plan_period, '') <> 'gift'"),
+        gifted: await one("SELECT COUNT(*) AS n FROM users WHERE plan IN ('pro', 'solo', 'studio', 'broadcaster') AND plan_period = 'gift'"),
+        trials: await one("SELECT COUNT(*) AS n FROM users WHERE plan NOT IN ('pro', 'solo', 'studio', 'broadcaster') AND trial_ends > ?", now),
+        by_plan: Object.fromEntries((await db.prepare("SELECT plan, COUNT(*) AS n FROM users GROUP BY plan").all()).results.map((r) => [r.plan === 'pro' ? 'studio' : r.plan, r.n])),
         signups7: await one('SELECT COUNT(*) AS n FROM users WHERE created_at > ?', now - 7 * DAY),
         signups30: await one('SELECT COUNT(*) AS n FROM users WHERE created_at > ?', now - 30 * DAY),
         active30: await one('SELECT COUNT(DISTINCT user_id) AS n FROM sessions WHERE expires_at > ?', now + (SESSION_DAYS - 30) * DAY),
@@ -649,11 +684,11 @@ async function api(request, env, url) {
     }
     if (path === '/api/admin/users' && !post) {
       const q = '%' + cleanText(url.searchParams.get('q'), 100).toLowerCase() + '%';
-      const rows = (await db.prepare(`SELECT u.id, u.email, u.name, u.plan, u.plan_period, u.trial_ends, u.created_at, (u.pf_token IS NOT NULL AND u.pf_token <> '') AS subscribed,
+      const rows = (await db.prepare(`SELECT u.id, u.email, u.name, u.plan, u.plan_period, u.seats, u.trial_ends, u.created_at, (u.pf_token IS NOT NULL AND u.pf_token <> '') AS subscribed,
           (SELECT COUNT(*) FROM projects p WHERE p.user_id = u.id) AS projects,
           (SELECT MAX(expires_at) FROM sessions s WHERE s.user_id = u.id) AS last_session
         FROM users u WHERE lower(u.email) LIKE ? OR lower(u.name) LIKE ? ORDER BY u.created_at DESC LIMIT 300`).bind(q, q).all()).results;
-      return json({ users: rows.map((r) => ({ id: r.id, email: r.email, name: r.name, plan: r.plan, plan_period: r.plan_period || null, subscribed: !!r.subscribed,
+      return json({ users: rows.map((r) => ({ id: r.id, email: r.email, name: r.name, plan: paidPlan(r) || 'free', plan_period: r.plan_period || null, seats: Number(r.seats) || 0, subscribed: !!r.subscribed,
         trial_ends: r.trial_ends || null, created_at: r.created_at, projects: r.projects,
         last_seen: r.last_session ? r.last_session - SESSION_DAYS * DAY : null, admin: adminEmails(env).includes(r.email),
         owner: !!env.OWNER_EMAIL && r.email === String(env.OWNER_EMAIL).trim().toLowerCase() })) });
@@ -663,13 +698,16 @@ async function api(request, env, url) {
       const target = await db.prepare('SELECT id, plan, plan_period, pf_token, trial_ends FROM users WHERE id = ?').bind(Number(am[1])).first();
       if (!target) return fail('not_found', 404);
       const action = String(body.action || '');
-      if (action === 'grant_pro') {
-        if (target.plan === 'pro') return fail('target_already_pro', 400);
-        await db.prepare("UPDATE users SET plan = 'pro', plan_period = 'gift' WHERE id = ?").bind(target.id).run();
+      if (action === 'grant_pro' || action === 'grant') { // give a plan as a gift (grant_pro = Studio, kept for older screens)
+        const plan = action === 'grant_pro' ? 'studio' : PAID_PLANS.includes(body.plan) ? body.plan : '';
+        if (!plan) return fail('bad_request', 400);
+        if (target.plan_period !== 'gift' && target.pf_token) return fail('has_subscription', 400); // a paying customer: they change plan themselves
+        const seats = plan === 'solo' ? 0 : Math.max(0, Math.min(MAX_SEATS, Math.round(Number(body.seats) || 0)));
+        await db.prepare("UPDATE users SET plan = ?, plan_period = 'gift', seats = ? WHERE id = ?").bind(plan, seats, target.id).run();
       } else if (action === 'remove_pro') {
-        if (target.plan !== 'pro') return fail('not_pro', 400);
+        if (!paidPlan(target)) return fail('not_pro', 400);
         if (target.plan_period !== 'gift' && target.pf_token) return fail('has_subscription', 400); // a paying customer: cancel through PayFast instead
-        await db.prepare("UPDATE users SET plan = 'free', plan_period = NULL WHERE id = ?").bind(target.id).run();
+        await db.prepare("UPDATE users SET plan = 'free', plan_period = NULL, seats = 0 WHERE id = ?").bind(target.id).run();
       } else if (action === 'extend_trial') {
         const days = Math.round(Number(body.days));
         if (!(days >= 1 && days <= 365)) return fail('bad_request', 400);
@@ -850,18 +888,20 @@ async function api(request, env, url) {
   if (path === '/api/billing/checkout' && post) {
     const cfg = payfastConfig(env);
     if (!cfg) return fail('payments_unavailable', 503);
-    if (!PLANS[body.plan]) return fail('bad_request', 400);
-    if (u.plan === 'pro') return fail('already_pro', 400);
+    // body: { plan: solo|studio, period: monthly|annual, cur: zar|usd, seats (Studio extra logins) }
+    const key = planKey({ plan: body.plan, period: body.period, cur: body.cur === 'usd' ? 'usd' : 'zar', seats: body.seats });
+    if (!parsePlan(key)) return fail('bad_request', 400);
+    if (u.pf_token && u.plan_period === key) return fail('already_on_plan', 400);
     const orderId = 'DB' + hex(crypto.getRandomValues(new Uint8Array(8)));
-    await db.prepare('INSERT INTO orders (id, user_id, plan, created_at) VALUES (?, ?, ?, ?)').bind(orderId, u.id, body.plan, Date.now()).run();
-    return json(buildCheckout({ cfg, user: u, orderId, planKey: body.plan, origin: url.origin }));
+    await db.prepare('INSERT INTO orders (id, user_id, plan, created_at) VALUES (?, ?, ?, ?)').bind(orderId, u.id, key, Date.now()).run();
+    return json(buildCheckout({ cfg, user: u, orderId, planKey: key, origin: url.origin }));
   }
   if (path === '/api/billing/cancel' && post) {
     const cfg = payfastConfig(env);
     if (!cfg) return fail('payments_unavailable', 503);
-    if (u.plan !== 'pro' || !u.pf_token) return fail('bad_request', 400);
+    if (!paidPlan(u) || !u.pf_token) return fail('bad_request', 400);
     if (!(await cancelSubscription(cfg, u.pf_token))) return fail('cancel_failed', 502);
-    await db.prepare("UPDATE users SET plan = 'free', plan_period = NULL, pf_token = NULL WHERE id = ?").bind(u.id).run();
+    await db.prepare("UPDATE users SET plan = 'free', plan_period = NULL, seats = 0, pf_token = NULL WHERE id = ?").bind(u.id).run();
     return json({ ok: true });
   }
 
@@ -940,6 +980,12 @@ async function api(request, env, url) {
     if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail('bad_email', 400);
     const n = await db.prepare('SELECT COUNT(*) AS n FROM signatures WHERE owner_id = ? AND created_at >= ?').bind(cu.id, Date.now() - 86400000).first();
     if (n.n >= 200) return fail('too_many', 429);
+    const signs = featuresOf(cu, env).signs; // Solo (and the trial): a few e-signature requests per calendar month
+    if (signs !== null) {
+      const sa = new Date(Date.now() + 2 * 3600e3), monthStart = Date.UTC(sa.getUTCFullYear(), sa.getUTCMonth(), 1) - 2 * 3600e3;
+      const m = await db.prepare('SELECT COUNT(*) AS n FROM signatures WHERE owner_id = ? AND created_at >= ?').bind(cu.id, monthStart).first();
+      if (m.n >= signs) return fail('sign_limit', 402);
+    }
     // A new request for the same contract replaces any open one
     await db.prepare("UPDATE signatures SET status = 'cancelled' WHERE owner_id = ? AND ref = ? AND status = 'pending'").bind(cu.id, ref).run();
     const token = hex(crypto.getRandomValues(new Uint8Array(16)));
@@ -968,11 +1014,13 @@ async function api(request, env, url) {
   // ---- Company team logins (the owner manages them from their own account) ----
   if (path === '/api/team' && !post) {
     const rows = (await db.prepare('SELECT t.email, t.role, t.name, t.created_at, us.name AS uname FROM team t LEFT JOIN users us ON us.email = t.email WHERE t.owner_id = ? ORDER BY t.created_at').bind(u.id).all()).results;
-    return json({ members: rows.map((r) => ({ email: r.email, role: r.role, name: r.name || r.uname || '', joined: !!r.uname, created_at: r.created_at })), allowed: proFeatures(u, env), max: MAX_TEAM });
+    const limit = featuresOf(u, env).team;
+    return json({ members: rows.map((r, i) => ({ email: r.email, role: r.role, name: r.name || r.uname || '', joined: !!r.uname, created_at: r.created_at, waiting: i >= limit })), allowed: limit > 0, max: limit, plan: planOf(u, env), seats: Number(u.seats) || 0 });
   }
   if (path === '/api/team' && post) {
     if (ws) return fail('owner_only', 403);
-    if (!proFeatures(u, env)) return fail('pro_required', 402);
+    const limit = featuresOf(u, env).team;
+    if (!limit) return fail('studio_required', 402);
     const email = cleanText(body.email, 200).toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email === u.email) return fail('bad_email', 400);
     const role = ROLE_DOCS[body.role] ? body.role : 'coordinator';
@@ -980,7 +1028,7 @@ async function api(request, env, url) {
     const exists = await db.prepare('SELECT 1 FROM team WHERE owner_id = ? AND email = ?').bind(u.id, email).first();
     if (!exists) {
       const n = await db.prepare('SELECT COUNT(*) AS n FROM team WHERE owner_id = ?').bind(u.id).first();
-      if (n.n >= MAX_TEAM) return fail('too_many_team', 400);
+      if (n.n >= limit) return fail(limit >= MAX_TEAM ? 'too_many_team' : 'team_limit', 402);
       await db.prepare('INSERT INTO team (owner_id, email, role, name, created_at) VALUES (?, ?, ?, ?, ?)').bind(u.id, email, role, name, Date.now()).run();
     } else await db.prepare("UPDATE team SET role = ?, name = CASE WHEN ? = '' THEN name ELSE ? END WHERE owner_id = ? AND email = ?").bind(role, name, name, u.id, email).run();
     let emailed = false;
@@ -1030,8 +1078,11 @@ async function api(request, env, url) {
     if (!perm) return fail('no_access', 403);
     const target = inWs ? ws.owner : u;
     const row = await db.prepare('SELECT data, version, updated_at FROM user_docs WHERE user_id = ? AND kind = ?').bind(target.id, kind).first();
-    if (!post) return json(row ? { data: JSON.parse(row.data), version: row.version, updated_at: row.updated_at, access: perm } : { data: null, version: 0, access: perm });
+    // The (owner's) plan decides what can be changed; anything else still opens, look only
+    const planOk = kind === 'prefs' || featuresOf(target, env).docs.includes(kind);
+    if (!post) return json(row ? { data: JSON.parse(row.data), version: row.version, updated_at: row.updated_at, access: perm, locked: !planOk } : { data: null, version: 0, access: perm, locked: !planOk });
     if (perm !== 'w') return fail('read_only', 403);
+    if (!planOk) return fail('upgrade_needed', 402);
     const data = JSON.stringify(body.data ?? null);
     if (data.length > MAX_DOC_BYTES) return fail('too_large', 413);
     const base = Number(body.version) || 0, now = Date.now();
