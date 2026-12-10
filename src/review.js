@@ -67,7 +67,7 @@ export async function review(request, env, url, path, post, H) {
   const db = env.DB;
   if (!env.FILES) return fail('storage_unavailable', 503);
   const readJson = async () => { try { const t = await request.text(); return t ? JSON.parse(t) : {}; } catch { return null; } };
-  const usage = async (ownerId) => ((await db.prepare("SELECT COALESCE(SUM(size), 0) AS n FROM review_assets WHERE owner_id = ? AND status != 'archived'").bind(ownerId).first()) || {}).n || 0;
+  const usage = (ownerId) => H.storageUsed(db, ownerId); // review cuts + media pool files
   const ownerOf = (id) => db.prepare('SELECT id, email, name, plan, plan_period, trial_ends, seats FROM users WHERE id = ?').bind(id).first();
   const commentText = (v) => String(v == null ? '' : v).replace(/\r/g, '').trim().slice(0, 2000);
   const drawingOf = (d) => { if (!d || !Array.isArray(d.paths) || !d.paths.length) return null; const s = JSON.stringify({ color: String(d.color || '#ff3b30').slice(0, 20), paths: d.paths.slice(0, 60) }); return s.length <= 40000 ? s : null; };

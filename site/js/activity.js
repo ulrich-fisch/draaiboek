@@ -26,6 +26,7 @@
       case 'review_comment': return { icon: '🎬', text: t('ac_review_comment', { a, f: d.file || '', p }), sub: d.text ? '“' + d.text + '”' : '', href: `#/p/${it.project}/post/r/${it.ref}` };
       case 'review_approved': return { icon: '✓', cls: 'ok', text: t('ac_review_approved', { a, f: d.file || '', p }), href: `#/p/${it.project}/post/r/${it.ref}` };
       case 'review_upload': return { icon: '⬆', text: t('ac_review_upload', { a, f: d.file || '', p }), href: `#/p/${it.project}/post/r/${it.ref}` };
+      case 'media_upload': return { icon: '🗂', text: t('ac_media_upload', { a, f: d.file || '', p }), href: `#/p/${it.project}/media` };
       case 'edit_doc': return { icon: '✎', text: t('ac_edit_doc', { a, m: t(AREA[it.ref] || 'ac_something').toLowerCase() }), href: AREA_HREF[it.ref] || '#/' };
       default: return { icon: '•', text: a, href: '#/' };
     }

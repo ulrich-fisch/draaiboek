@@ -308,7 +308,7 @@ t('trial over: existing team keeps project access', (await call(`/api/projects/$
 t('checkout unavailable without keys', (await post('/api/billing/checkout', { plan: 'monthly' }, FR)).status === 503);
 Object.assign(env, { PAYFAST_MERCHANT_ID: '10000100', PAYFAST_MERCHANT_KEY: '46f0cd694581a', PAYFAST_PASSPHRASE: 'jt7NOE43FZPn', PAYFAST_MODE: 'sandbox' });
 r = await post('/api/billing/checkout', { plan: 'studio', period: 'monthly', cur: 'zar', seats: 2 }, FR); const co = await r.json();
-t('checkout: Studio + 2 logins in rand', r.status === 200 && co.action.includes('sandbox.payfast.co.za') && co.fields.signature && co.fields.recurring_amount === '607.00' && co.fields.amount === '607.00' && co.fields.item_name.includes('+2 logins'));
+t('checkout: Studio + 2 logins in rand', r.status === 200 && co.action.includes('sandbox.payfast.co.za') && co.fields.signature && co.fields.recurring_amount === '707.00' && co.fields.amount === '707.00' && co.fields.item_name.includes('+2 logins'));
 const cu = await (await post('/api/billing/checkout', { plan: 'solo', period: 'annual', cur: 'usd' }, FR)).json();
 t('checkout: dollar price charged as fixed rand amount', cu.fields.recurring_amount === '1990.00' && cu.fields.frequency === '6');
 t('bad plan refused', (await post('/api/billing/checkout', { plan: 'gold' }, FR)).status === 400);
@@ -317,7 +317,7 @@ const realF = globalThis.fetch; globalThis.fetch = async () => new Response('VAL
 const itnCall = (bodyText) => worker.fetch(new Request('https://x.test/api/payfast-itn', { method: 'POST', body: bodyText, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }), env);
 t('forged ITN refused', (await itnCall('m_payment_id=' + co.fields.m_payment_id + '&payment_status=COMPLETE&signature=bad')).status === 400);
 t('wrong amount refused', (await itnCall(itn({ m_payment_id: co.fields.m_payment_id, payment_status: 'COMPLETE', amount_gross: '0.00', merchant_id: '10000100', token: 'tok1' }))).status === 400);
-r = await itnCall(itn({ m_payment_id: co.fields.m_payment_id, payment_status: 'COMPLETE', amount_gross: '607.00', merchant_id: '10000100', token: 'tok1' }));
+r = await itnCall(itn({ m_payment_id: co.fields.m_payment_id, payment_status: 'COMPLETE', amount_gross: '707.00', merchant_id: '10000100', token: 'tok1' }));
 let meFR = await (await call('/api/me', {}, FR)).json();
 t('valid ITN activates Studio with 2 extra logins', r.status === 200 && meFR.plan === 'studio' && meFR.seats === 2 && meFR.features.team === 5);
 t('free plan lock lifted after paying', (await post('/api/me/docs/planner', { data: { team: [] }, version: 0 }, FR)).status === 200);
@@ -478,7 +478,49 @@ t('review: archive keeps comments, frees storage', (await rjson(`/api/projects/$
 const up2 = await (await rjson(`/api/projects/${RP.id}/review/upload`, { name: 'v2.mp4', mime: 'video/mp4', size: 10 }, RV)).json();
 await rraw(`/api/projects/${RP.id}/review/upload/${up2.id}/part/1`, new Uint8Array(10), RV);
 t('review: abort cleans up', (await rjson(`/api/projects/${RP.id}/review/upload/${up2.id}/abort`, {}, RV)).status === 200 && !sql.prepare('SELECT 1 FROM review_assets WHERE id = ?').get(up2.id));
-t('review: project delete removes review data', (await post(`/api/projects/${RP.id}/delete`, {}, RV)).status === 200 && !sql.prepare('SELECT 1 FROM review_comments WHERE project_id = ?').get(RP.id) && !sql.prepare('SELECT 1 FROM review_assets WHERE project_id = ?').get(RP.id));
+// ---- Media pool (files + folders) ----
+const MB = `/api/projects/${RP.id}/media`;
+let mp = await (await call(MB, {}, RV)).json();
+const rvUsed = mp.usage.used;
+t('media: empty pool + shared storage meter', Array.isArray(mp.items) && mp.items.length === 0 && mp.can_edit === true && mp.usage.quota > 0);
+t('media: viewer sees the pool but cannot change it', (await call(MB, {}, RX)).status === 200 && (await rjson(`${MB}/folder`, { name: 'Nope' }, RX)).status === 403);
+t('media: stranger gets nothing', (await call(MB, {}, RS)).status === 404);
+r = await rjson(`${MB}/folder`, { name: 'Music' }, RV); const fMusic = (await r.json()).item;
+t('media: folder made', r.status === 200 && fMusic.type === 'folder' && /^[a-f0-9]{12}$/.test(fMusic.id));
+const fSub = (await (await rjson(`${MB}/folder`, { name: 'Licensed', parent: fMusic.id }, RV)).json()).item;
+t('media: subfolder', fSub.parent === fMusic.id);
+t('media: folder needs a name', (await rjson(`${MB}/folder`, { name: '  ' }, RV)).status === 400);
+const page = new TextEncoder().encode('<html><script>alert(1)</script></html>');
+r = await rjson(`${MB}/upload`, { name: 'evil.html', mime: 'text/html', size: page.length, parent: fSub.id }, RV); const mu = await r.json();
+const pe = await (await rraw(`${MB}/upload/${mu.id}/part/1`, page, RV)).json();
+r = await rjson(`${MB}/upload/${mu.id}/complete`, { parts: [{ part: 1, etag: pe.etag }] }, RV);
+const m1 = sql.prepare('SELECT * FROM media_items WHERE id = ?').get(mu.id);
+t('media: any file type uploads into a folder', r.status === 200 && m1.status === 'ready' && m1.parent === fSub.id && m1.r2key === `p${RP.id}/media/${mu.id}.html`);
+r = await call(`${MB}/items/${mu.id}/file`, {}, RX);
+t('media: a web page is never served as a page (download + sandbox)', r.status === 200 && r.headers.get('Content-Type') === 'application/octet-stream' && /attachment/.test(r.headers.get('Content-Disposition')) && /sandbox/.test(r.headers.get('Content-Security-Policy') || ''));
+const png = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4, 5, 6]);
+const mu2 = await (await rjson(`${MB}/upload`, { name: 'logo.png', mime: 'image/png', size: png.length }, RV)).json();
+const e2 = await (await rraw(`${MB}/upload/${mu2.id}/part/1`, png, RV)).json();
+await rjson(`${MB}/upload/${mu2.id}/complete`, { parts: [{ part: 1, etag: e2.etag }] }, RV);
+r = await call(`${MB}/items/${mu2.id}/file`, { headers: { Range: 'bytes=2-5' } }, RX);
+t('media: images show inline, with ranges', r.status === 206 && r.headers.get('Content-Type') === 'image/png' && /inline/.test(r.headers.get('Content-Disposition')));
+t('media: download link forces a download', /attachment/.test((await call(`${MB}/items/${mu2.id}/file?download=1`, {}, RV)).headers.get('Content-Disposition')));
+t('media: thumbnail', (await rraw(`${MB}/items/${mu2.id}/thumb`, new Uint8Array([255, 216, 255]), RV, 'image/jpeg')).status === 200 && (await call(`${MB}/items/${mu2.id}/thumb`, {}, RV)).status === 200);
+t('media: rename + note + label', (await rjson(`${MB}/items/${mu2.id}`, { name: 'Logo final.png', note: 'Use on white', color: '#10b981' }, RV)).status === 200 && sql.prepare('SELECT name, note, color FROM media_items WHERE id = ?').get(mu2.id).color === '#10b981');
+t('media: move a file into a folder', (await rjson(`${MB}/items/${mu2.id}`, { parent: fMusic.id }, RV)).status === 200 && sql.prepare('SELECT parent FROM media_items WHERE id = ?').get(mu2.id).parent === fMusic.id);
+t('media: a folder cannot go inside its own subfolder', (await rjson(`${MB}/items/${fMusic.id}`, { parent: fSub.id }, RV)).status === 400);
+t('media: viewer cannot rename', (await rjson(`${MB}/items/${mu2.id}`, { name: 'x' }, RX)).status === 403);
+mp = await (await call(MB, {}, RV)).json();
+t('media: list has folders + files, storage counts both pools', mp.items.length === 4 && mp.usage.used === rvUsed + page.length + png.length);
+t('media: review storage counts media files too', (await (await call(`/api/projects/${RP.id}/review`, {}, RV)).json()).usage.used === rvUsed + page.length + png.length);
+t('media: over the quota refused', (await rjson(`${MB}/upload`, { name: 'big.mov', mime: 'video/quicktime', size: 6 * 1024 ** 3 }, RV)).status === 402);
+const mu3 = await (await rjson(`${MB}/upload`, { name: 'half.wav', mime: 'audio/wav', size: 10 }, RV)).json();
+t('media: unfinished uploads are not listed', !(await (await call(MB, {}, RV)).json()).items.some((x) => x.id === mu3.id));
+t('media: abort cleans up', (await rjson(`${MB}/upload/${mu3.id}/abort`, {}, RV)).status === 200 && !sql.prepare('SELECT 1 FROM media_items WHERE id = ?').get(mu3.id));
+r = await rjson(`${MB}/items/${fMusic.id}/delete`, {}, RV);
+t('media: deleting a folder removes everything inside, files too', r.status === 200 && (await r.json()).removed === 4 && !sql.prepare('SELECT 1 FROM media_items WHERE project_id = ?').get(RP.id) && !store.has(`p${RP.id}/media/${mu.id}.html`) && !store.has(`p${RP.id}/media/${mu2.id}.png`));
+await rjson(`${MB}/folder`, { name: 'Leftover' }, RV);
+t('review: project delete removes review data + media pool', (await post(`/api/projects/${RP.id}/delete`, {}, RV)).status === 200 && !sql.prepare('SELECT 1 FROM review_comments WHERE project_id = ?').get(RP.id) && !sql.prepare('SELECT 1 FROM review_assets WHERE project_id = ?').get(RP.id) && !sql.prepare('SELECT 1 FROM media_items WHERE project_id = ?').get(RP.id));
 
 // Account deletion
 r = await post('/api/projects', { title: 'B film' }, B); const PB = (await r.json()).project;

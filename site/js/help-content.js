@@ -21,20 +21,20 @@ Next time, click \`Sign in\` and use the same email address and password.
 
 > Every new account gets a **14-day free trial of Studio**, no card needed. See "Plans, the trial and upgrading".`),
     art('plans', 'Plans, the trial and upgrading', '2026-12-10', `
-Draaiboek has four plans. Open them from the account menu (click your initial, top right) → \`Plan\`, or from any \`See plans\` button.
+Draaiboek has four plans. Storage is shared by video review uploads and the media pool. Open them from the account menu (click your initial, top right) → \`Plan\`, or from any \`See plans\` button.
 
 ## Free
 For writers and students.
 - Up to 3 projects.
-- Every project module: script, beat board, breakdown, shot list, storyboard, schedule, call sheets, budget, cast & crew, post-production.
+- Every project module: script, beat board, breakdown, shot list, storyboard, schedule, call sheets, budget, cast & crew, media pool, post-production and post schedule.
 - PDF, Fountain and Final Draft export.
-- Video review with timed comments, 2 GB of storage.
+- Video review with timed comments and the media pool, 2 GB of storage.
 
 ## Solo
 For freelancers and one-person companies.
 - Unlimited projects.
 - Share projects with clients and crew. People you invite to a project are free guests.
-- Video review with client review links: 100 GB of storage.
+- Video review with client review links, plus the media pool: 100 GB of storage.
 - Crew planner, gear, locations, "ask to confirm" booking links and calendar links for crew.
 - Quotes & invoices, expenses and the address book.
 - Contracts with e-signature: 5 signing requests a month.
@@ -44,17 +44,17 @@ For production companies with a team.
 - Everything in Solo.
 - **3 team logins** with roles (producer, coordinator, bookkeeper). Need more? Use \`−\` / \`+\` on the Studio card to add extra logins.
 - Unlimited e-signatures.
-- 500 GB of video review storage.
+- 500 GB of storage for video review and the media pool.
 - Clients pipeline, profit per project and company documents with expiry warnings.
 
 ## Broadcaster
-For channels and large production houses: 10+ logins, 2 TB of review storage, onboarding and invoiced billing. Click \`Talk to us\`.
+For channels and large production houses: 10+ logins, 2 TB of storage, onboarding and invoiced billing. Click \`Talk to us\`.
 
 ## Prices and currency
 Switch between \`Monthly\` and \`Yearly\` (yearly = 2 months free), and between \`R · ZAR\` and \`$ · USD\`. South African visitors see rand first, everyone else dollars. Payments go through PayFast, which always charges in rand: with dollar prices the card shows a fixed rand amount (it says how much under the button) and the buyer's bank converts it.
 
 ## The trial
-New accounts get 14 days of everything in Studio free, no card needed (still up to 3 projects and 5 GB of review storage). Your plan and the days left show in the account menu and on the Overview page.
+New accounts get 14 days of everything in Studio free, no card needed (still up to 3 projects and 5 GB of storage). Your plan and the days left show in the account menu and on the Overview page.
 
 ## Choosing, changing or cancelling
 1. Open the plans, pick monthly or yearly and the currency, and (for Studio) the number of team logins.
@@ -370,7 +370,7 @@ Click \`+ Add a cut\` to add a version by hand: **Name**, date, a **Review link*
 
 Each cut has a status you can change on the card: \`Cutting\`, \`With client\`, \`Changes asked\` or \`Approved\`. Uploading a file moves a new cut to \`With client\`; when a client approves it on their review link, it changes to \`Approved\` by itself. Click ✎ to edit or delete a version.
 
-The bar at the top right shows how much review storage you use on your plan (for example "6 MB of 100 GB used").`),
+The bar at the top right shows how much storage you use on your plan (for example "6 MB of 100 GB used"). Review cuts and the media pool share it, across all your projects.`),
     art('review', 'Review a cut (the player)', '2026-12-10', `
 The review screen fills the window: the video on the left, the comments on the right.
 
@@ -436,14 +436,95 @@ List everything the client must receive and tick it off as it goes out.
 3. Tick the box when it is delivered. The date is noted and the progress bar fills up.
 
 Late items show their due date in red, and appear as "Late delivery" on the Overview.`),
+    art('schedule', 'Post schedule (Gantt chart)', '2026-12-10', `
+Open a project and click **Post schedule** (under **Finish** in the menu). It shows every post-production task as a bar on a calendar, from the first edit day to delivery.
+
+## Start quickly
+1. Click \`⚡ Standard post schedule\` (or the same button on the empty page).
+2. Pick the day post starts (it suggests the working day after your last shoot day), how many client feedback rounds the job has, and, if you like, the editor, colourist and sound person.
+3. Click \`Make schedule\`. You get ingest, assembly, a cut-and-feedback loop per round, picture lock, colour grade, sound and titles side by side, online / conform, QC and delivery, each linked to the one before it.
+4. Tick \`Replace the tasks that are there now\` to start over instead of adding to what is there.
+
+## Add and change tasks
+- \`+ Task\` adds a task, \`◆ Milestone\` a moment without length (like "Picture lock" or "Cut v1 to client").
+- In the task window: **Name**, **Kind of work** (sets the colour), **Start**, **End** or **Working days** (weekends and South African public holidays are skipped), **Who works on it**, **In the crew planner**, **Starts after**, **Progress**, **Leads to deliverable** and **Notes**. \`🗑 Delete task\` removes it.
+- On the chart: drag a bar to move it (it keeps its number of working days and lands on a working day), drag its left or right end to change the start or end, and click it to open it. Milestones drag the same way.
+- A task without dates shows an empty row: click a day in that row to place it.
+- \`↧ Sort by date\` puts the rows in date order. \`Days\` / \`Weeks\` zooms, \`Today\` scrolls to today. \`⎙ PDF\` prints the task list.
+
+## Linked tasks
+- **Starts after** links a task to the tasks it waits for; the chart draws an arrow from one to the other. A red arrow means a task starts before the work it waits for is done.
+- With \`Keep linked tasks in order\` ticked, moving a task later pushes everything that waits for it along. Nothing is ever pulled earlier by itself.
+
+## What else is on the chart
+- Shaded columns: weekends and public holidays (grey), and this project's shoot days (amber).
+- 📦 flags and red lines: deliverables with a due date (from Post-production → Deliverables). ⚑ flags: planner deadlines for this project.
+- The tiles at the top show when post starts and ends, the working days, how much is done and how many tasks have crew clashes. Warnings appear when the schedule ends after a deliverable is due, or someone is busy.
+> Link the Delivery task to a deliverable with **Leads to deliverable** to get a warning if it ends after the due date.`),
+    art('schedule-crew', 'Post schedule and the crew planner', '2026-12-10', `
+The post schedule and the crew planner work together.
+
+## Who can you put on a task
+The task window lists everyone in the crew planner's **Team** first, then this project's **Cast & crew**. Type a name under the list (\`Someone else (name)\` and \`+\`) for anyone else.
+
+## How free are they
+Next to each person the task window shows **✓ free** or **⚠** with what they are busy with on those dates: bookings in the planner, shoot days of any project they are in, other projects' post tasks, or days off. Tasks with a clash get ⚠ in the list and an orange outline on the chart.
+
+The **Crew** rows under the tasks show each person on this schedule: their tasks here (in colour), what else they have on (grey stripes) and red where they are double-booked.
+
+## Booking them
+**In the crew planner** decides what the planner shows for the people on a task:
+- \`Pencil them in\` (the default): a pencil booking.
+- \`Book them (confirmed)\`: a confirmed booking.
+- \`Don't book\`: nothing in the planner.
+
+In the planner these bookings appear on each person's row with the project's colour and the task name, and count towards costs and hours like other bookings (working days only). Click one there and \`Ask to confirm\` to send the person a confirm link, or \`Open post schedule\` to change it. In the Projects view, the project gets one bar from its first post task to its last. To change the dates or the people, change the task in the post schedule.`),
+  ]);
+
+  // ------------------------------------------------------------------
+  sec('media', '🗂', 'Media pool (per project)', [
+    art('basics', 'Keep all the project files together', '2026-12-10', `
+Open a project and click **Media pool** (under **Manage** in the menu). Keep anything the project needs here: footage, music, logos, graphics, stills, scripts, release forms, exports.
+
+## Upload
+- \`⬆ Upload files\` picks one or more files; \`📁⬆ Upload folder\` uploads a whole folder and keeps its subfolders.
+- Or drag files or whole folders from your computer onto the page. Drop them on a folder tile to put them straight into that folder.
+- Any kind of file, up to 20 GB each. Big files go up in parts and continue if the connection hiccups. A box at the bottom right shows the progress; \`Cancel\` stops what is still busy. Keep the page open until it says \`Uploads done\`.
+- Images and videos get a thumbnail.
+
+## Folders
+- \`+ New folder\` makes a folder in the folder you are in. \`⚡ Usual folders\` makes Footage, Audio, Music, Graphics, Stills, Documents and Exports in one go.
+- Click a folder to open it. The path at the top (🏠 Media pool › …) takes you back up.
+
+## Find, sort and view
+- \`Search all files\` searches names and notes in every folder; results show which folder a file is in.
+- Sort by \`Name\`, \`Newest\`, \`Size\` or \`Type\`, and switch between tiles (▦) and a list (☰).
+- The bar at the top right shows your storage. Review cuts and the media pool share it.`),
+    art('files', 'Preview, move, rename and delete', '2026-12-10', `
+## Preview
+Click a file to open it. Images, videos, audio, PDFs and text files play or show right there; other files download. In the preview: \`⬇ Download\`, \`Rename\`, \`Move\`, 🗑 (delete), a **Note** (for example licence details) and a **Colour label**. The arrow keys (or ‹ ›) go to the next or previous file.
+
+## Move
+- Drag a file or folder onto a folder tile, or onto a folder in the path at the top.
+- Or use ⋯ → \`Move\` and choose the folder. A folder can't go inside itself.
+
+## Select several
+Tick the box on a tile (or Ctrl/Shift-click) to select. The bar that appears lets you \`Download\`, \`Move\` or \`Delete\` them all.
+
+## Rename and delete
+⋯ → \`Rename\` or \`Delete\`. Deleting a folder deletes everything in it. Deleting can't be undone.
+
+## Who can do what
+Editors on the project can upload and change files. Viewers can look, preview and download.
+> Files are private to the people on the project. Web pages and other files that could run code are only ever downloaded, never opened inside Draaiboek.`),
   ]);
 
   // ------------------------------------------------------------------
   sec('planner', '▤', 'Crew planner', [
-    art('basics', 'How the planner works', '2026-12-09', `
+    art('basics', 'How the planner works', '2026-12-10', `
 The crew planner shows who works when, across all your projects and planner-only jobs.
 
-- **Solid blocks** come from shoot days in your schedules (people in that project's Cast & crew). **Striped blocks** are bookings you made in the planner.
+- **Solid blocks** come from shoot days in your schedules (people in that project's Cast & crew) and from post schedule tasks (people on a task, see "Post schedule and the crew planner"). **Striped blocks** are bookings you made in the planner.
 - Zoom between days, weeks and months, switch between the People and Projects views, filter by project, and click \`Today\` to jump back to today.
 - Weekends and South African public holidays are shaded (a holiday on Sunday is also off on Monday).
 - Clashes (someone booked twice, more gear out than you have, or booked on a day they don't work) are flagged; the header counts them.`),
@@ -803,6 +884,9 @@ A link stops working when a new one is made, when it is cancelled, or (for shari
   sec('new', '✨', "What's new", [
     art('log', 'Changes, newest first', '2026-12-10', `
 ## 10 December 2026
+- Post schedule (under Finish in every project): a Gantt chart of the edit up to delivery, with linked tasks, milestones, a one-click standard schedule and warnings when delivery is late. People on a task are pencilled in or booked in the crew planner, and the chart shows when they are busy elsewhere.
+- Media pool (under Manage in every project): upload any files and whole folders, organise them in folders, preview images, video, audio and PDFs, add notes and colour labels. It shares your plan's storage with video review.
+- Studio is now R549 / $39 a month (R5 490 / $390 a year).
 - Steadier start after an update: pages wait and ask again while the server gets ready, instead of showing "Something went wrong".
 - Video review in Post-production: upload cuts, comment at the exact frame (with ranges and drawings), reply and tick off comments, send clients a review link to comment and approve without an account, and export comments as DaVinci Resolve markers, CSV, PDF or the notes list. Storage per plan: Free 2 GB, Solo 100 GB, Studio 500 GB, Broadcaster 2 TB.
 - New plans: Free, Solo, Studio (3 team logins, add more) and Broadcaster, monthly or yearly (2 months free), with prices in rand or dollars. Tools your plan doesn't include show a 🔒 and open look only.

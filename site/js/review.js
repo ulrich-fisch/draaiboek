@@ -328,14 +328,12 @@
       x.send(blob);
     });
   }
-  async function upload(projectId, file, { version = '', fps = 25, onProgress = () => {}, signal } = {}) {
-    const mime = mimeOf(file);
-    const info = await probe(file);
-    const base = `/api/projects/${projectId}/review`;
-    const start = await api('POST', `${base}/upload`, { name: file.name, mime, size: file.size, duration: info.duration, fps, version });
+  // Send a file in parts to <base>/upload (review cuts and the media pool use the same server routine). Returns the new id.
+  async function sendParts(base, startBody, file, { onProgress = () => {}, signal } = {}) {
+    const start = await api('POST', `${base}/upload`, startBody);
     const size = start.part_size, n = Math.max(1, Math.ceil(file.size / size));
     const loaded = new Array(n).fill(0), parts = [];
-    const report = () => onProgress(Math.min(1, loaded.reduce((a, b) => a + b, 0) / file.size));
+    const report = () => onProgress(Math.min(1, loaded.reduce((a, b) => a + b, 0) / (file.size || 1)));
     let next = 0;
     const worker = async () => {
       while (next < n) {
@@ -353,8 +351,15 @@
       try { await api('POST', `${base}/upload/${start.id}/abort`, {}); } catch (e2) { /* best effort */ }
       throw e;
     }
-    if (info.thumb) { try { await fetch(`${base}/assets/${start.id}/thumb`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'image/jpeg' }, body: info.thumb }); } catch (e) { /* no thumbnail */ } }
     return start.id;
+  }
+  async function upload(projectId, file, { version = '', fps = 25, onProgress = () => {}, signal } = {}) {
+    const mime = mimeOf(file);
+    const info = await probe(file);
+    const base = `/api/projects/${projectId}/review`;
+    const id = await sendParts(base, { name: file.name, mime, size: file.size, duration: info.duration, fps, version }, file, { onProgress, signal });
+    if (info.thumb) { try { await fetch(`${base}/assets/${id}/thumb`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'image/jpeg' }, body: info.thumb }); } catch (e) { /* no thumbnail */ } }
+    return id;
   }
 
   // ======================= Hand-off to the edit =======================
@@ -386,5 +391,5 @@
   }
   const download = (name, text, type) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); };
 
-  window.Review = { player, upload, probe, tc, short, toEDL, toCSV, editorText, download, mimeOf, call: api };
+  window.Review = { player, upload, sendParts, probe, tc, short, toEDL, toCSV, editorText, download, mimeOf, call: api };
 })();

@@ -3,6 +3,7 @@
 // Static pages come from ./site via the ASSETS binding; this file only answers /api/*.
 
 import { review, REVIEW_TABLES, reviewCleanup } from './review.js';
+import { media, MEDIA_TABLES, mediaCleanup, storageUsed } from './media.js';
 import { config as payfastConfig, buildCheckout, processItn, cancelSubscription, PRICES, PAID_PLANS, MAX_SEATS, planKey, parsePlan } from './payfast.js';
 
 const SESSION_DAYS = 30;
@@ -20,7 +21,7 @@ export const ROLE_DOCS = {
 const ROLE_PROJECT = { producer: 'editor', coordinator: 'editor', bookkeeper: 'viewer' };
 const COOKIE = 'draaiboek_session';
 const MAX_DOC_BYTES = 2_000_000; // ~2 MB of JSON per document (a feature script is ~150 KB)
-export const DOC_KINDS = new Set(['script', 'beats', 'breakdown', 'shots', 'storyboard', 'schedule', 'callsheets', 'budget', 'contacts', 'post']);
+export const DOC_KINDS = new Set(['script', 'beats', 'breakdown', 'shots', 'storyboard', 'schedule', 'callsheets', 'budget', 'contacts', 'post', 'postplan']);
 // Images live in the R2 bucket bound as FILES, under p<projectId>/<random name>
 export const USER_DOC_KINDS = new Set(['planner', 'prefs', 'books', 'people', 'company', 'pipeline', 'contracts', 'locations', 'expenses', 'ptemplates']); // prefs: shortcuts; books: quotes + invoices; people: address book; company: company details + documents
 const MAIL_MAX_RECIPIENTS = 60;
@@ -29,7 +30,7 @@ export const PROJECT_KINDS = new Set(['feature', 'short', 'episode', 'music_vide
 const enc = new TextEncoder();
 
 // Bump this whenever a CREATE/ALTER below changes. The database remembers which version it has.
-const SCHEMA = '2026-12-10+review';
+const SCHEMA = '2026-12-10+media';
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -114,6 +115,7 @@ async function migrate(db) {
     db.prepare(`CREATE INDEX IF NOT EXISTS activity_owner ON activity (owner_id, id)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS activity_project ON activity (project_id, id)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS activity_seen (user_id INTEGER NOT NULL, owner_id INTEGER NOT NULL, seen_at INTEGER NOT NULL, PRIMARY KEY (user_id, owner_id))`),
+    ...MEDIA_TABLES(db), // project media pool: files + folders (src/media.js)
     ...REVIEW_TABLES(db), // video review: files, timed comments, client links (src/review.js)
     db.prepare(`CREATE TABLE IF NOT EXISTS docs (
       project_id INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL,
@@ -520,7 +522,11 @@ async function api(request, env, url) {
 
   // Video review: raw upload parts and streamed files, plus the public review links (src/review.js)
   if (/^\/api\/(review\/|projects\/\d+\/review(\/|$))/.test(path)) {
-    return review(request, env, url, path, post, { fail, json, cleanText, getUser, accessProject, canEdit, featuresOf, logActivity });
+    return review(request, env, url, path, post, { fail, json, cleanText, getUser, accessProject, canEdit, featuresOf, logActivity, storageUsed });
+  }
+  // Media pool: any files + folders per project (src/media.js)
+  if (/^\/api\/projects\/\d+\/media(\/|$)/.test(path)) {
+    return media(request, env, url, path, post, { fail, json, cleanText, getUser, accessProject, canEdit, featuresOf, logActivity });
   }
 
   let body = {};
@@ -671,7 +677,7 @@ async function api(request, env, url) {
       await db.prepare('DELETE FROM docs WHERE project_id = ?').bind(id).run();
       await db.prepare('DELETE FROM members WHERE project_id = ?').bind(id).run();
       await db.prepare('DELETE FROM comments WHERE project_id = ?').bind(id).run();
-      await db.batch(reviewCleanup(db, id));
+      await db.batch([...reviewCleanup(db, id), ...mediaCleanup(db, id)]);
       try { await deleteProjectFiles(env, id); } catch (e) { /* keep going */ }
     }
     try { await deleteFiles(env, `u${u.id}/`); } catch (e) { /* keep going */ }
@@ -795,6 +801,7 @@ async function api(request, env, url) {
         db.prepare('DELETE FROM comments WHERE project_id = ?').bind(p.id),
         db.prepare('DELETE FROM activity WHERE project_id = ?').bind(p.id),
         ...reviewCleanup(db, p.id),
+        ...mediaCleanup(db, p.id),
         db.prepare('DELETE FROM projects WHERE id = ?').bind(p.id),
       ]);
       try { await deleteProjectFiles(env, p.id); } catch (e) { /* storage hiccup: the project itself is gone */ }
@@ -1142,7 +1149,7 @@ async function api(request, env, url) {
     const projects = (await allProjects(db, u, ws)).slice(0, 200);
     const out = [];
     for (const { p, role } of projects) {
-      const docs = (await db.prepare("SELECT kind, data FROM docs WHERE project_id = ? AND kind IN ('script', 'breakdown', 'schedule', 'contacts', 'post')").bind(p.id).all()).results;
+      const docs = (await db.prepare("SELECT kind, data FROM docs WHERE project_id = ? AND kind IN ('script', 'breakdown', 'schedule', 'contacts', 'post', 'postplan')").bind(p.id).all()).results;
       out.push({ ...publicProject(p, role), docs: Object.fromEntries(docs.map((d) => [d.kind, JSON.parse(d.data)])) });
     }
     return json({ projects: out });
