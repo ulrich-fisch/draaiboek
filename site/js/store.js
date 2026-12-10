@@ -108,7 +108,8 @@
         // wait and ask again, and never fall back to the browser-only demo for that.
         for (let i = 0; ; i++) {
           const r = await fetch('/api/me', { credentials: 'same-origin' });
-          if (r.status >= 500) { if (i < 3) { await new Promise((ok) => setTimeout(ok, 1500 * (i + 1))); continue; } return { serverDown: true }; }
+          // Right after an update the server upgrades its database for a moment: keep asking for about 40 seconds
+          if (r.status >= 500) { if (i < 8) { await new Promise((ok) => setTimeout(ok, Math.min(6000, 1500 * (i + 1)))); continue; } return { serverDown: true }; }
           const type = r.headers.get('Content-Type') || '';
           if (!type.includes('application/json')) throw new Error('no server');
           if (r.status === 401) return null;

@@ -781,7 +781,7 @@ The **Help guide** tab collects how to use every part of Draaiboek. It is update
 You may be offline. Keep the page open; it saves as soon as the connection is back.
 
 ## "The server is having a moment"
-Usually the site is being updated. Wait a few seconds and click \`Try again\`.
+The site was just updated and is getting its database ready, which takes a few seconds the first time. Draaiboek keeps trying by itself (you see a countdown) and opens as soon as the server is back; you can also click \`Try again\`. If it stays for more than a few minutes, let the site owner know.
 
 ## Someone else changed it
 If the same document was changed on another device or by a teammate, Draaiboek shows the newest version instead of overwriting their work.

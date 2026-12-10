@@ -127,7 +127,10 @@ async function migrate(db) {
 async function addColumns(db, cols) {
   for (const [table, col, type] of cols) {
     const have = (await db.prepare(`PRAGMA table_info(${table})`).all()).results.map((r) => r.name);
-    if (!have.includes(col)) await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`).run();
+    if (have.includes(col)) continue;
+    // Two visitors right after an update can both try to add the column; the second one finding it there is fine
+    try { await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`).run(); }
+    catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
   }
 }
 
