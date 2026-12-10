@@ -2,6 +2,7 @@
 // Accounts, sessions, projects and project documents (script, breakdown, schedule ...).
 // Static pages come from ./site via the ASSETS binding; this file only answers /api/*.
 
+import { review, REVIEW_TABLES, reviewCleanup } from './review.js';
 import { config as payfastConfig, buildCheckout, processItn, cancelSubscription, PRICES, PAID_PLANS, MAX_SEATS, planKey, parsePlan } from './payfast.js';
 
 const SESSION_DAYS = 30;
@@ -28,7 +29,7 @@ export const PROJECT_KINDS = new Set(['feature', 'short', 'episode', 'music_vide
 const enc = new TextEncoder();
 
 // Bump this whenever a CREATE/ALTER below changes. The database remembers which version it has.
-const SCHEMA = '2026-12-10+plans';
+const SCHEMA = '2026-12-10+review';
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -113,6 +114,7 @@ async function migrate(db) {
     db.prepare(`CREATE INDEX IF NOT EXISTS activity_owner ON activity (owner_id, id)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS activity_project ON activity (project_id, id)`),
     db.prepare(`CREATE TABLE IF NOT EXISTS activity_seen (user_id INTEGER NOT NULL, owner_id INTEGER NOT NULL, seen_at INTEGER NOT NULL, PRIMARY KEY (user_id, owner_id))`),
+    ...REVIEW_TABLES(db), // video review: files, timed comments, client links (src/review.js)
     db.prepare(`CREATE TABLE IF NOT EXISTS docs (
       project_id INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL,
       version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL,
@@ -125,7 +127,10 @@ async function migrate(db) {
 async function addColumns(db, cols) {
   for (const [table, col, type] of cols) {
     const have = (await db.prepare(`PRAGMA table_info(${table})`).all()).results.map((r) => r.name);
-    if (!have.includes(col)) await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`).run();
+    if (have.includes(col)) continue;
+    // Two visitors right after an update can both try to add the column; the second one finding it there is fine
+    try { await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`).run(); }
+    catch (e) { if (!/duplicate column/i.test(String(e && e.message))) throw e; }
   }
 }
 
@@ -208,18 +213,20 @@ const proFeatures = (u, env) => isPro(u, env) || inTrial(u); // sharing, calenda
 // team = company team logins (Studio/Broadcaster add the paid extra seats); signs = e-signature requests a month (null = no limit).
 const SOLO_DOCS = ['prefs', 'ptemplates', 'planner', 'books', 'people', 'company', 'contracts', 'locations', 'expenses'];
 const ALL_DOCS = [...SOLO_DOCS, 'pipeline'];
+const GB = 1024 ** 3;
+// storage = room for review cuts (video / audio) in bytes
 const PLAN_FEATURES = {
-  free: { docs: ['prefs', 'ptemplates'], team: 0, signs: 0, studio: false },
-  solo: { docs: SOLO_DOCS, team: 0, signs: 5, studio: false },
-  trial: { docs: ALL_DOCS, team: 3, signs: 5, studio: true },
-  studio: { docs: ALL_DOCS, team: 3, signs: null, studio: true },
-  broadcaster: { docs: ALL_DOCS, team: 10, signs: null, studio: true },
+  free: { docs: ['prefs', 'ptemplates'], team: 0, signs: 0, studio: false, storage: 2 * GB },
+  solo: { docs: SOLO_DOCS, team: 0, signs: 5, studio: false, storage: 100 * GB },
+  trial: { docs: ALL_DOCS, team: 3, signs: 5, studio: true, storage: 5 * GB },
+  studio: { docs: ALL_DOCS, team: 3, signs: null, studio: true, storage: 500 * GB },
+  broadcaster: { docs: ALL_DOCS, team: 10, signs: null, studio: true, storage: 2048 * GB }, // 2 TB
 };
 const planOf = (u, env) => (isOwner(u, env) ? 'broadcaster' : paidPlan(u) || (inTrial(u) ? 'trial' : 'free'));
 function featuresOf(u, env) {
   const plan = planOf(u, env), f = PLAN_FEATURES[plan];
   const team = f.team ? Math.min(MAX_TEAM, f.team + (plan === 'studio' || plan === 'broadcaster' ? Number(u.seats) || 0 : 0)) : 0;
-  return { plan, docs: f.docs, team, signs: f.signs, studio: f.studio };
+  return { plan, docs: f.docs, team, signs: f.signs, studio: f.studio, storage: f.storage };
 }
 // Is this team login inside the owner's plan? (the first N people added count; after a downgrade the rest wait)
 async function teamSeatOk(db, owner, email, env) {
@@ -488,6 +495,11 @@ async function api(request, env, url) {
   const uf = path.match(/^\/api\/me\/files(?:\/([a-z0-9]{8,40}\.(?:jpg|png|webp|pdf))(\/delete)?)?$/);
   if (uf) return userFiles(request, env, uf[1], !!uf[2], post, url);
 
+  // Video review: raw upload parts and streamed files, plus the public review links (src/review.js)
+  if (/^\/api\/(review\/|projects\/\d+\/review(\/|$))/.test(path)) {
+    return review(request, env, url, path, post, { fail, json, cleanText, getUser, accessProject, canEdit, featuresOf, logActivity });
+  }
+
   let body = {};
   if (post) {
     const text = await request.text();
@@ -636,6 +648,7 @@ async function api(request, env, url) {
       await db.prepare('DELETE FROM docs WHERE project_id = ?').bind(id).run();
       await db.prepare('DELETE FROM members WHERE project_id = ?').bind(id).run();
       await db.prepare('DELETE FROM comments WHERE project_id = ?').bind(id).run();
+      await db.batch(reviewCleanup(db, id));
       try { await deleteProjectFiles(env, id); } catch (e) { /* keep going */ }
     }
     try { await deleteFiles(env, `u${u.id}/`); } catch (e) { /* keep going */ }
@@ -758,6 +771,7 @@ async function api(request, env, url) {
         db.prepare('DELETE FROM members WHERE project_id = ?').bind(p.id),
         db.prepare('DELETE FROM comments WHERE project_id = ?').bind(p.id),
         db.prepare('DELETE FROM activity WHERE project_id = ?').bind(p.id),
+        ...reviewCleanup(db, p.id),
         db.prepare('DELETE FROM projects WHERE id = ?').bind(p.id),
       ]);
       try { await deleteProjectFiles(env, p.id); } catch (e) { /* storage hiccup: the project itself is gone */ }

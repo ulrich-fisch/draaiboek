@@ -920,7 +920,11 @@
       view.innerHTML = '';
       const b = h('div', 'boot'); b.innerHTML = '<img src="favicon.svg" width="48" height="48" alt="">';
       const r = h('button', 'btn', t('srv_retry')); r.onclick = () => location.reload();
-      b.append(h('p', '', t('srv_trouble')), r); view.appendChild(b);
+      const auto = h('small', 'muted'); let left = 10;
+      // Keep checking by itself, so the page comes back as soon as the server does
+      const tick = setInterval(() => { left -= 1; auto.textContent = t('srv_auto', { n: left }); if (left <= 0) { clearInterval(tick); location.reload(); } }, 1000);
+      auto.textContent = t('srv_auto', { n: left });
+      b.append(h('p', '', t('srv_trouble')), r, auto); view.appendChild(b);
       return;
     }
     if (user && !user.local) {

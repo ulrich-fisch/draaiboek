@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <script>try{var t=localStorage.getItem('draaiboek_theme');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.dataset.theme=t;}catch(e){}</script>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Review · Draaiboek</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body class="rvp">
+  <header class="rvp-head">
+    <div class="rvp-brand" id="brand"></div>
+    <div class="rvp-title"><b id="ptitle"></b><small id="psub" class="muted"></small></div>
+    <div class="rvp-right"><select id="cuts" class="rv-switch" hidden></select><span id="acts"></span><span data-theme-slot></span><div class="lang" id="lang"></div></div>
+  </header>
+  <main class="rvp-main" id="main"><p class="muted">…</p></main>
+  <footer class="rvp-foot"><span id="made"></span> <a href="./">Draaiboek</a></footer>
+  <script src="js/i18n.js"></script>
+  <script src="js/theme.js"></script>
+  <script src="js/review.js"></script>
+  <script>
+    // Public review page: clients watch a cut, leave comments at a moment and approve. No account; their name and a private
+    // "guest key" (so they can edit their own comments) are kept in this browser.
+    (function () {
+      const t = (k, v) => I18N.t(k, v);
+      const token = (new URLSearchParams(location.search).get('t') || '').replace(/[^a-f0-9]/g, '');
+      const api = `/api/review/${token}`;
+      const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+      const main = document.getElementById('main');
+      const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) { return ''; } return v; };
+      let guest = store('draaiboek_rv_guest'); if (!guest) guest = store('draaiboek_rv_guest', [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join(''));
+      let name = store('draaiboek_rv_name'), info = null, current = null, pl = null;
+      async function call(method, path, body, headers = {}) {
+        const r = await fetch(api + path, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
+        let d = null; try { d = await r.json(); } catch (e) { /* none */ }
+        if (!r.ok) throw Object.assign(new Error((d && d.error) || 'generic'), { code: (d && d.error) || 'generic' });
+        return d;
+      }
+      function langs() {
+        const sw = document.getElementById('lang'); sw.innerHTML = '';
+        ['en', 'af'].forEach((l) => { const b = el('button', l === I18N.lang ? 'on' : '', l.toUpperCase()); b.onclick = () => { I18N.setLang(l); render(); }; sw.appendChild(b); });
+        document.getElementById('made').textContent = t('rvp_made');
+      }
+      function header() {
+        const brand = document.getElementById('brand'); brand.innerHTML = '';
+        if (info && info.logo) { const im = el('img'); im.src = api + '/logo'; im.alt = ''; brand.appendChild(im); }
+        else if (!info || !info.company) { const a = el('a', 'brand'); a.href = './'; const im = el('img'); im.src = 'favicon.svg'; im.width = 26; im.height = 26; im.alt = ''; a.append(im, el('span', '', 'Draaiboek')); brand.appendChild(a); }
+        if (info && info.company) brand.appendChild(el('b', 'rvp-co', info.company));
+        document.getElementById('ptitle').textContent = info ? info.project : '';
+        document.getElementById('psub').textContent = info ? (current ? current.name : '') + (info.name ? ' · ' + t('rvp_for', { n: info.name }) : '') : '';
+        const cuts = document.getElementById('cuts'); cuts.innerHTML = '';
+        if (info && info.assets.length > 1) {
+          cuts.hidden = false;
+          info.assets.forEach((a) => { const o = el('option', '', a.name); o.value = a.id; cuts.appendChild(o); });
+          cuts.value = current ? current.id : '';
+          cuts.onchange = () => { current = info.assets.find((a) => a.id === cuts.value); render(); };
+        } else cuts.hidden = true;
+        const acts = document.getElementById('acts'); acts.innerHTML = '';
+        if (!current) return;
+        if (info.download) { const d = el('a', 'btn ghost small', '⬇ ' + t('rv_download_file')); d.href = `${api}/file/${current.id}?download=1`; acts.appendChild(d); }
+        if (current.approved_at) acts.appendChild(el('span', 'gr-pill ok', '✓ ' + t('rv_approved_by', { n: current.approved_by })));
+        else {
+          const ap = el('button', 'btn small', '✓ ' + t('rvp_approve')); ap.type = 'button';
+          ap.onclick = async () => {
+            if (!name) { askName(() => ap.click()); return; }
+            if (!confirm(t('rvp_approve_q', { n: current.name }))) return;
+            try { await call('POST', '/approve/' + current.id, { name }); current.approved_by = name; current.approved_at = Date.now(); header(); }
+            catch (e) { alert(t('err_generic')); }
+          };
+          acts.appendChild(ap);
+        }
+      }
+      // First visit: who's watching? (only needed to comment or approve)
+      function askName(then) {
+        const back = el('div', 'modal-back'); const box = el('div', 'modal');
+        const f = el('form', 'form');
+        const inp = el('input'); inp.maxLength = 60; inp.placeholder = t('rvp_name_ph'); inp.value = name; inp.required = true;
+        const lab = el('label'); lab.append(el('span', '', t('rvp_your_name')), inp);
+        const row = el('div', 'modal-actions'); const go = el('button', 'btn', t('rvp_continue')); go.type = 'submit';
+        row.appendChild(go); f.append(el('h2', '', t('rvp_welcome', { p: info.project })), el('p', 'muted', t('rvp_welcome_body')), lab, row);
+        f.onsubmit = (e) => { e.preventDefault(); const v = inp.value.trim(); if (!v) return; name = store('draaiboek_rv_name', v); back.remove(); if (then) then(); };
+        box.appendChild(f); back.appendChild(box); document.body.appendChild(back); setTimeout(() => inp.focus(), 30);
+      }
+      async function render() {
+        langs();
+        if (!info) { main.innerHTML = ''; main.appendChild(el('div', 'rvp-gone', t('rvp_gone'))); header(); return; }
+        if (!info.assets.length) { main.innerHTML = ''; main.appendChild(el('div', 'rvp-gone', t('rvp_empty'))); header(); return; }
+        if (!current) current = info.assets[0];
+        header();
+        if (pl) { pl.destroy(); pl = null; }
+        main.innerHTML = '';
+        const root = el('div'); main.appendChild(root);
+        const load = async () => (await call('GET', '/comments/' + current.id, null, { 'X-Guest': guest })).comments;
+        let comments = [];
+        try { comments = await load(); } catch (e) { /* show the cut anyway */ }
+        const ensureName = () => new Promise((res) => { if (name) res(); else askName(res); });
+        pl = Review.player(root, {
+          asset: current, src: `${api}/file/${current.id}`, poster: current.thumb ? `${api}/thumb/${current.id}` : '',
+          comments, canComment: info.comments, canResolve: false,
+          api: {
+            add: async (d) => { await ensureName(); return call('POST', '/comments/' + current.id, { ...d, name, guest }); },
+            edit: (id, text) => call('POST', `/comments/${current.id}/${id}`, { guest, text }),
+            remove: (id) => call('POST', `/comments/${current.id}/${id}/delete`, { guest }),
+            done: async () => {},
+            reload: load,
+          },
+        });
+        if (info.comments && !name) askName();
+      }
+      (async () => {
+        try { info = await call('GET', ''); } catch (e) { info = null; }
+        render();
+      })();
+    })();
+  </script>
+</body>
+</html>

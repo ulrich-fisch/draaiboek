@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { extname, join, normalize } from 'node:path';
 import worker from '../src/worker.js';
+import { makeBucket } from './r2-mock.mjs';
 const sql = new DatabaseSync(':memory:');
 const stmt = (q) => { let args = []; const o = {
   bind: (...a) => { args = a; return o; },
@@ -20,10 +21,7 @@ const ASSETS = { fetch: async (req) => {
   try { return new Response(await readFile(join(SITE, normalize(p))), { headers: { 'Content-Type': TYPES[extname(p)] || 'application/octet-stream' } }); }
   catch { return new Response('Not found', { status: 404 }); }
 } };
-const store = new Map();
-const FILES = { put: async (k, v, o) => { store.set(k, { body: new Uint8Array(v), httpMetadata: o.httpMetadata }); },
-  get: async (k) => store.get(k) || null, delete: async (k) => { [].concat(k).forEach((x) => store.delete(x)); },
-  list: async ({ prefix }) => ({ objects: [...store.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }) };
+const FILES = makeBucket(), store = FILES.store; // in-memory R2 stand-in (tools/r2-mock.mjs)
 const PORT = Number(process.env.PORT) || 8787;
 http.createServer(async (req, res) => {
   const chunks = []; for await (const c of req) chunks.push(c);

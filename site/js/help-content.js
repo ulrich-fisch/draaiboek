@@ -28,11 +28,13 @@ For writers and students.
 - Up to 3 projects.
 - Every project module: script, beat board, breakdown, shot list, storyboard, schedule, call sheets, budget, cast & crew, post-production.
 - PDF, Fountain and Final Draft export.
+- Video review with timed comments, 2 GB of storage.
 
 ## Solo
 For freelancers and one-person companies.
 - Unlimited projects.
 - Share projects with clients and crew. People you invite to a project are free guests.
+- Video review with client review links: 100 GB of storage.
 - Crew planner, gear, locations, "ask to confirm" booking links and calendar links for crew.
 - Quotes & invoices, expenses and the address book.
 - Contracts with e-signature: 5 signing requests a month.
@@ -42,16 +44,17 @@ For production companies with a team.
 - Everything in Solo.
 - **3 team logins** with roles (producer, coordinator, bookkeeper). Need more? Use \`−\` / \`+\` on the Studio card to add extra logins.
 - Unlimited e-signatures.
+- 500 GB of video review storage.
 - Clients pipeline, profit per project and company documents with expiry warnings.
 
 ## Broadcaster
-For channels and large production houses: 10+ logins, onboarding and invoiced billing. Click \`Talk to us\`.
+For channels and large production houses: 10+ logins, 2 TB of review storage, onboarding and invoiced billing. Click \`Talk to us\`.
 
 ## Prices and currency
 Switch between \`Monthly\` and \`Yearly\` (yearly = 2 months free), and between \`R · ZAR\` and \`$ · USD\`. South African visitors see rand first, everyone else dollars. Payments go through PayFast, which always charges in rand: with dollar prices the card shows a fixed rand amount (it says how much under the button) and the buyer's bank converts it.
 
 ## The trial
-New accounts get 14 days of everything in Studio free, no card needed (still up to 3 projects). Your plan and the days left show in the account menu and on the Overview page.
+New accounts get 14 days of everything in Studio free, no card needed (still up to 3 projects and 5 GB of review storage). Your plan and the days left show in the account menu and on the Overview page.
 
 ## Choosing, changing or cancelling
 1. Open the plans, pick monthly or yearly and the currency, and (for Studio) the number of team logins.
@@ -339,8 +342,8 @@ Only add people who agreed to it; their details stay private to your account.
 
   // ------------------------------------------------------------------
   sec('post', '🎞', 'Post-production (per project)', [
-    art('overview', 'Track the edit to final delivery', '2026-12-09', `
-Open a project and click **Post-production** (under **Finish** in the menu). It has three tabs: \`Versions\`, \`Feedback\` and \`Deliverables\`. The number on each tab shows what is still open.
+    art('overview', 'Track the edit to final delivery', '2026-12-10', `
+Open a project and click **Post-production** (under **Finish** in the menu). It has three tabs: \`Versions\` (upload cuts and review them with timed comments, see "Review a cut"), \`Feedback\` (a notes list) and \`Deliverables\`. The number on each tab shows what is still open.
 
 The tiles at the top show:
 - **Latest cut** and its status.
@@ -350,12 +353,67 @@ The tiles at the top show:
 - **Feedback rounds**: cuts sent so far / the rounds the quote includes. Type the included number in the little box. When you go over, it turns orange and says "over the limit!", handy before you agree to another round.
 
 > Deliverables with a due date show up in **Coming up** on the Overview.`),
-    art('versions', 'Versions (cuts)', '2026-12-09', `
-1. Click \`+ Add a cut\`.
-2. Fill in the **Name** (for example "Rough cut V1"), the date, the **Review link** (Frame.io, Vimeo, Drive…) and what changed.
-3. Click \`Save\`.
+    art('versions', 'Versions (cuts)', '2026-12-10', `
+Each version is one cut you send the client (rough cut, fine cut, final…).
 
-Each cut has a status you can change on the card: \`Cutting\`, \`With client\`, \`Changes asked\` or \`Approved\`. The coloured edge follows the status. \`Watch\` opens the review link; the 💬 button jumps to that cut's notes. Click ✎ to edit or delete a cut (deleting also removes its notes).`),
+## Upload a cut
+1. Click \`⬆ Upload a cut\` and choose a video (MP4, MOV, WebM) or audio file (MP3, WAV, M4A). It becomes a new version named after the file.
+2. A progress bar shows the upload; you can \`Cancel\`. Big files go up in pieces, so keep the page open until it says the file is ready.
+3. The card then shows a thumbnail, the length, the size and how many comments it has. Click the thumbnail or \`▶ Review\` to open the review screen (see "Review a cut").
+
+To add a file to a version you already have, click \`⬆ Upload the file\` on its card (or \`⬆ Upload a newer file\` to put a new export on the same version; the older files stay available in the review screen).
+
+> Browsers can't play ProRes or DNxHD. Export a review copy as **H.264 MP4** (or MP3 / WAV for audio). Draaiboek checks the file before uploading and tells you if it won't play.
+
+## Versions without a file
+Click \`+ Add a cut\` to add a version by hand: **Name**, date, a **Review link** (Vimeo, Drive, Frame.io…) and what changed. \`Watch\` opens that link.
+
+Each cut has a status you can change on the card: \`Cutting\`, \`With client\`, \`Changes asked\` or \`Approved\`. Uploading a file moves a new cut to \`With client\`; when a client approves it on their review link, it changes to \`Approved\` by itself. Click ✎ to edit or delete a version.
+
+The bar at the top right shows how much review storage you use on your plan (for example "6 MB of 100 GB used").`),
+    art('review', 'Review a cut (the player)', '2026-12-10', `
+The review screen fills the window: the video on the left, the comments on the right.
+
+## Watching
+- \`▶\` / \`Space\` / \`K\` plays and pauses. \`L\` plays (press again for 2× and 4×), \`J\` jumps back 5 seconds.
+- \`←\` / \`→\` go one frame back or forward; with \`Shift\` one second.
+- Click or drag on the timeline to jump; hovering shows the time there. Click the timecode to switch between timecode and minutes.
+- Speed (0.5× to 2×), sound (\`M\`) and full screen (\`F\`) are on the right.
+
+## Commenting
+1. Pause where something needs changing (or just click in the comment box: the video pauses). The chip shows where the comment will go, e.g. \`@ 00:00:12:05\`.
+2. For a stretch instead of one moment: play or step to the end point and click the chip; it shows "start → end".
+3. To point at something, click \`✏\` (or press \`D\`), pick a colour and draw on the frame. \`↶\` removes the last line.
+4. Type the comment and press \`Enter\` (or \`Send\`). \`Shift + Enter\` starts a new line.
+
+Every comment shows as a coloured dot (the person's initials) on the timeline. Click a dot or a comment to jump to that exact frame and see any drawing. While playing, the comment at the current moment is highlighted.
+
+## Working through comments
+- \`Reply\` answers in a thread. \`Edit\` and \`Delete\` work on your own comments.
+- Editors tick the box to mark a comment done; filter with \`All\`, \`To do\` and \`Done\`.
+- New comments from others appear by themselves every few moments.
+- The drop-down at the top switches between all the files of the project.
+
+## Shortcuts
+\`Space\`/\`K\` play · \`J\` back 5 s · \`L\` play / faster · \`←\`/\`→\` one frame · \`Shift\` + arrows one second · \`C\` or \`Enter\` comment · \`D\` draw · \`F\` full screen · \`M\` sound · \`Esc\` close`),
+    art('review-share', 'Send a cut to the client for review', '2026-12-10', `
+1. In the review screen, click \`🔗 Share for review\`.
+2. Fill in **Who is it for?** (e.g. "Client"), how long the link works (\`7 days\`, \`30 days\` or \`Always\`), and tick \`They can leave comments\` and/or \`They can download the file\`. Tick \`Also include the other cuts of this project\` to share them all on one link.
+3. Click \`Make the link\`, then \`📋 Copy\`, \`WhatsApp\` or \`Email\`.
+
+The client opens the link on any phone or computer, no account needed. They type their name once, then watch, comment on moments (with drawings and ranges), edit their own comments and click \`✓ Approve this cut\` when they're happy. On a paid plan the page shows your company name and logo.
+
+You see their comments straight away in the review screen, and the 🔔 bell tells you when they comment or approve. Under **Links already sent** in the share dialog you see how many times a link was opened, and \`Switch off\` stops it working.`),
+    art('review-export', 'Hand comments to the edit (Resolve, notes, PDF)', '2026-12-10', `
+In the review screen, click \`⇩ Export\`:
+- \`Copy for the editor\`: the open comments as a numbered list with timecodes and replies, ready to paste into WhatsApp or an email.
+- \`Add to the notes list\`: copies open comments to the **Feedback** tab (each only once), with who said it and the timecode.
+- \`Markers for DaVinci Resolve (EDL)\`: type where your timeline starts (usually \`01:00:00:00\`) and download. In Resolve, right-click the timeline → Timelines → Import → Timeline Markers from EDL. Every comment becomes a marker at the right frame (open ones red, done ones green; ranges keep their length).
+- \`Spreadsheet (CSV)\`: every comment with timecode, end, author, status and replies.
+- \`PDF\`: a printable list. \`Download the file\` saves the cut itself.
+
+## File settings (⚙)
+Set the file's **Name**, **Frame rate** (23.976 to 60) and **Starts at timecode** so the timecodes in comments match your edit. \`Remove the file, keep comments\` frees up storage (the comments stay readable); \`Delete\` removes the file and its comments.`),
     art('feedback', 'Feedback notes', '2026-12-09', `
 ## Add notes one by one
 In the row at the top choose the cut, type who said it (remembered for next time), an optional timecode and the note, then press \`Enter\` or \`+\`. If you start the note with a timecode (like \`01:12 make the logo bigger\`), it is moved into the timecode box for you.
@@ -683,7 +741,7 @@ To stop working for a company, open the switcher while you are in its workspace 
   ]);
 
   sec('activity', '🔔', 'Activity bell', [
-    art('bell', 'What the bell shows', '2026-12-09', `
+    art('bell', 'What the bell shows', '2026-12-10', `
 The 🔔 in the top bar shows a red number when something new happened. Click it to see the list, newest first:
 
 - A crew member **confirmed** or **declined** a booking request (with their note).
@@ -691,6 +749,7 @@ The 🔔 in the top bar shows a red number when something new happened. Click it
 - A **comment** on one of your projects (or a project shared with you).
 - Your team **changed** part of a project (for example "Coco changed the budget of Koffie ad") or **updated** a business page (quotes & invoices, expenses…). Autosave doesn't flood you: the same person and page shows at most once every half hour.
 - A team member **started a new project**.
+- Someone **commented on** or **approved** a cut in video review (from the app or a client review link), or a team member **uploaded** a cut. Clicking it opens the review screen.
 
 Click a line to jump straight there. Opening the bell marks everything as read; new lines have a dot until the next time you look. Your own actions never show up in your bell.
 
@@ -722,7 +781,7 @@ The **Help guide** tab collects how to use every part of Draaiboek. It is update
 You may be offline. Keep the page open; it saves as soon as the connection is back.
 
 ## "The server is having a moment"
-Usually the site is being updated. Wait a few seconds and click \`Try again\`.
+The site was just updated and is getting its database ready, which takes a few seconds the first time. Draaiboek keeps trying by itself (you see a countdown) and opens as soon as the server is back; you can also click \`Try again\`. If it stays for more than a few minutes, let the site owner know.
 
 ## Someone else changed it
 If the same document was changed on another device or by a teammate, Draaiboek shows the newest version instead of overwriting their work.
@@ -741,6 +800,7 @@ A link stops working when a new one is made, when it is cancelled, or (for shari
   sec('new', '✨', "What's new", [
     art('log', 'Changes, newest first', '2026-12-10', `
 ## 10 December 2026
+- Video review in Post-production: upload cuts, comment at the exact frame (with ranges and drawings), reply and tick off comments, send clients a review link to comment and approve without an account, and export comments as DaVinci Resolve markers, CSV, PDF or the notes list. Storage per plan: Free 2 GB, Solo 100 GB, Studio 500 GB, Broadcaster 2 TB.
 - New plans: Free, Solo, Studio (3 team logins, add more) and Broadcaster, monthly or yearly (2 months free), with prices in rand or dollars. Tools your plan doesn't include show a 🔒 and open look only.
 - Admin can give any plan, with extra team logins, as a gift.
 
