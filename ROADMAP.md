@@ -106,5 +106,5 @@
 - [ ] Media pool extras: send a video to Review, share a folder with a link, version stacks
 - [ ] Review extras: side-by-side compare of two cuts, extra storage add-on, watermarking, image/PDF review
 - [ ] Dollar billing through a merchant of record (e.g. Paddle) so international buyers pay in USD
-- [ ] Pricing section on the public homepage
+- [x] New homepage: animated hero, workflow tour, full tool list, live pricing (`/api/prices`), FAQ
 - [ ] Public help section (from the same guide, translated to Afrikaans)

@@ -304,6 +304,9 @@ t('trial over: invites need Pro again', (await post(`/api/projects/${TP.id}/memb
 t('trial over: shared planner stops', (await call(`/api/planner/shared/${vs[0].owner}`, {}, V)).status === 404);
 t('trial over: existing team keeps project access', (await call(`/api/projects/${TP.id}/docs/script`, {}, V)).status === 200);
 
+const lpr = await call('/api/prices');
+const prj = await lpr.json();
+t('public prices for the homepage (no sign-in)', lpr.status === 200 && prj.prices.studio.zar.monthly === 549 && prj.prices.solo.usd.monthly === 12);
 // PayFast
 t('checkout unavailable without keys', (await post('/api/billing/checkout', { plan: 'monthly' }, FR)).status === 503);
 Object.assign(env, { PAYFAST_MERCHANT_ID: '10000100', PAYFAST_MERCHANT_KEY: '46f0cd694581a', PAYFAST_PASSPHRASE: 'jt7NOE43FZPn', PAYFAST_MODE: 'sandbox' });

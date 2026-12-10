@@ -499,6 +499,10 @@ async function api(request, env, url) {
     try { out.stored = await schemaNow(env.DB); } catch (e) { out.ok = false; out.db = String((e && e.message) || e).slice(0, 300); }
     return json(out, out.ok ? 200 : 503, { 'Cache-Control': 'no-store' });
   }
+  // Public prices for the homepage (no sign-in, no database): the same numbers the app's plan cards use
+  if (url.pathname === '/api/prices' && request.method === 'GET') {
+    return json({ prices: PRICES, max_seats: MAX_SEATS, contact: env.CONTACT_EMAIL || env.OWNER_EMAIL || '' }, 200, { 'Cache-Control': 'public, max-age=600' });
+  }
   try { await init(env.DB); } catch { return json({ error: 'starting', detail: lastInitError.slice(0, 300) }, 503, { 'Retry-After': '3' }); }
   const db = env.DB;
   const path = url.pathname;

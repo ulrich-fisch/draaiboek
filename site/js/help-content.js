@@ -884,6 +884,7 @@ A link stops working when a new one is made, when it is cancelled, or (for shari
   sec('new', '✨', "What's new", [
     art('log', 'Changes, newest first', '2026-12-10', `
 ## 10 December 2026
+- New homepage: a script page that turns into a shoot day, a tour of every stage (write, plan, shoot, crew & gear, post, business), the full list of tools and live prices in rand or dollars.
 - Post schedule (under Finish in every project): a Gantt chart of the edit up to delivery, with linked tasks, milestones, a one-click standard schedule and warnings when delivery is late. People on a task are pencilled in or booked in the crew planner, and the chart shows when they are busy elsewhere.
 - Media pool (under Manage in every project): upload any files and whole folders, organise them in folders, preview images, video, audio and PDFs, add notes and colour labels. It shares your plan's storage with video review.
 - Studio is now R549 / $39 a month (R5 490 / $390 a year).
