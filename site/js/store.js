@@ -71,20 +71,36 @@
     return { ok: true };
   }
 
+  // Company workspace (team logins): the owner's user id, sent with every request. 0 = your own account.
+  let ws = 0;
+  try { ws = Number(localStorage.getItem('draaiboek_ws')) || 0; } catch (e) { /* storage off */ }
+  const wsHeaders = (h) => (ws ? { ...h, 'X-Workspace': String(ws) } : h);
+  // Removed from a team (or the owner's Pro ended) while working in it: back to your own account
+  const lostWorkspace = (data) => { if (data && data.error === 'no_workspace' && ws) { Store.setWorkspace(0); location.hash = '#/'; location.reload(); } };
+
   async function request(method, path, body) {
     if (mode === 'local') return local(method, path, body);
     let r;
     try {
-      r = await fetch(path, { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+      r = await fetch(path, { method, credentials: 'same-origin', headers: wsHeaders(body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
     } catch (e) { throw err('network', 0); }
     let data = null;
     try { data = await r.json(); } catch (e) { /* not JSON */ }
-    if (!r.ok) throw err((data && data.error) || 'generic', r.status, { data });
+    if (!r.ok) { lostWorkspace(data); throw err((data && data.error) || 'generic', r.status, { data }); }
     return data;
   }
 
   const Store = {
     get mode() { return mode; },
+    get workspace() { return ws; },
+    setWorkspace(id) { ws = Number(id) || 0; try { if (ws) localStorage.setItem('draaiboek_ws', String(ws)); else localStorage.removeItem('draaiboek_ws'); } catch (e) { /* storage off */ } },
+    // Team logins (managed by the owner) and the activity feed
+    team: () => request('GET', '/api/team'),
+    addTeamMember: (email, role, name) => request('POST', '/api/team', { email, role, name }),
+    removeTeamMember: (email) => request('POST', '/api/team/remove', { email }),
+    leaveTeam: (owner) => request('POST', '/api/team/remove', { owner }),
+    activity: () => (mode === 'local' ? Promise.resolve({ items: [], unread: 0 }) : request('GET', '/api/activity')),
+    activitySeen: () => (mode === 'local' ? Promise.resolve() : request('POST', '/api/activity', {})),
     // Works out whether a Draaiboek server is there. Returns the signed-in user or null.
     async start() {
       try {
@@ -146,7 +162,7 @@
     async uploadImage(id, blob) {
       if (mode === 'local') return new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); });
       let r;
-      try { r = await fetch(`/api/projects/${id}/files`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': blob.type || 'image/jpeg' }, body: blob }); }
+      try { r = await fetch(`/api/projects/${id}/files`, { method: 'POST', credentials: 'same-origin', headers: wsHeaders({ 'Content-Type': blob.type || 'image/jpeg' }), body: blob }); }
       catch (e) { throw err('network', 0); }
       const data = await r.json().catch(() => null);
       if (!r.ok) throw err((data && data.error) || 'generic', r.status);
@@ -156,13 +172,13 @@
     async uploadUserFile(blob) {
       if (mode === 'local') { if (blob.size > 1500000) throw err('too_large', 413); return new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); }); }
       let r;
-      try { r = await fetch('/api/me/files', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': blob.type || 'application/octet-stream' }, body: blob }); }
+      try { r = await fetch('/api/me/files', { method: 'POST', credentials: 'same-origin', headers: wsHeaders({ 'Content-Type': blob.type || 'application/octet-stream' }), body: blob }); }
       catch (e) { throw err('network', 0); }
       const data = await r.json().catch(() => null);
       if (!r.ok) throw err((data && data.error) || 'generic', r.status);
       return data.name;
     },
-    userFileUrl: (name) => (!name ? '' : name.startsWith('data:') ? name : `/api/me/files/${name}`),
+    userFileUrl: (name) => (!name ? '' : name.startsWith('data:') ? name : `/api/me/files/${name}${ws ? '?ws=' + ws : ''}`), // links can't send headers
     deleteUserFile: (name) => (mode === 'local' || !name || name.startsWith('data:') ? Promise.resolve() : request('POST', `/api/me/files/${name}/delete`, {}).catch(() => {})),
     imageUrl: (id, name) => (!name ? '' : name.startsWith('data:') ? name : `/api/projects/${id}/files/${name}`),
     deleteImage: (id, name) => (mode === 'local' || !name || name.startsWith('data:') ? Promise.resolve() : request('POST', `/api/projects/${id}/files/${name}/delete`, {}).catch(() => {})),

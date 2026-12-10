@@ -8,6 +8,15 @@ const SESSION_DAYS = 30;
 const FREE_PROJECT_LIMIT = 3;  // own projects on the free plan and during the trial
 const TRIAL_DAYS = 14;         // every new account gets Pro features (not unlimited projects) for 14 days
 const MAX_MEMBERS = 50;        // team members per project
+const MAX_TEAM = 25;           // company team logins per account
+// Company team logins: what each role may do in the owner's workspace. Per-user documents: 'w' = change, 'r' = look only, missing = hidden.
+// prefs (shortcuts) always stay personal. Projects: producer + coordinator edit, bookkeeper views.
+export const ROLE_DOCS = {
+  producer: { planner: 'w', books: 'w', people: 'w', company: 'w', pipeline: 'w', contracts: 'w', locations: 'w', expenses: 'w', ptemplates: 'w' },
+  coordinator: { planner: 'w', people: 'w', locations: 'w', contracts: 'w', ptemplates: 'w', company: 'r' },
+  bookkeeper: { books: 'w', expenses: 'w', company: 'w', people: 'w', planner: 'r', pipeline: 'r', ptemplates: 'r' },
+};
+const ROLE_PROJECT = { producer: 'editor', coordinator: 'editor', bookkeeper: 'viewer' };
 const COOKIE = 'draaiboek_session';
 const MAX_DOC_BYTES = 2_000_000; // ~2 MB of JSON per document (a feature script is ~150 KB)
 export const DOC_KINDS = new Set(['script', 'beats', 'breakdown', 'shots', 'storyboard', 'schedule', 'callsheets', 'budget', 'contacts', 'post']);
@@ -19,7 +28,7 @@ export const PROJECT_KINDS = new Set(['feature', 'short', 'episode', 'music_vide
 const enc = new TextEncoder();
 
 // Bump this whenever a CREATE/ALTER below changes. The database remembers which version it has.
-const SCHEMA = '2026-12-08c+sign';
+const SCHEMA = '2026-12-09+team';
 
 const json = (data, status = 200, headers = {}) =>
   new Response(JSON.stringify(data), {
@@ -93,6 +102,17 @@ async function migrate(db) {
       status TEXT NOT NULL DEFAULT 'pending', created_at INTEGER NOT NULL, viewed_at INTEGER, signed_at INTEGER,
       signed_name TEXT, signature TEXT, ip TEXT, ua TEXT, body_hash TEXT, consent INTEGER)`),
     db.prepare(`CREATE INDEX IF NOT EXISTS signatures_owner ON signatures (owner_id, created_at)`),
+    // Company team logins: the owner invites people by email with a role; they work in the owner's workspace
+    db.prepare(`CREATE TABLE IF NOT EXISTS team (
+      owner_id INTEGER NOT NULL, email TEXT NOT NULL, role TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, PRIMARY KEY (owner_id, email))`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS team_email ON team (email)`),
+    // Activity feed (the bell): what happened in an owner's business. area = 'project' or a per-user doc kind (planner, contracts, …)
+    db.prepare(`CREATE TABLE IF NOT EXISTS activity (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id INTEGER NOT NULL, area TEXT NOT NULL, project_id INTEGER, actor_id INTEGER, actor TEXT NOT NULL DEFAULT '',
+      kind TEXT NOT NULL, ref TEXT NOT NULL DEFAULT '', data TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS activity_owner ON activity (owner_id, id)`),
+    db.prepare(`CREATE INDEX IF NOT EXISTS activity_project ON activity (project_id, id)`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS activity_seen (user_id INTEGER NOT NULL, owner_id INTEGER NOT NULL, seen_at INTEGER NOT NULL, PRIMARY KEY (user_id, owner_id))`),
     db.prepare(`CREATE TABLE IF NOT EXISTS docs (
       project_id INTEGER NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL,
       version INTEGER NOT NULL DEFAULT 1, updated_at INTEGER NOT NULL,
@@ -161,10 +181,14 @@ async function ownProject(db, userId, id) {
 }
 // The project plus the caller's role on it: owner | editor | viewer. null = no access.
 async function accessProject(db, u, id) {
-  const p = await db.prepare('SELECT p.*, o.name AS owner_name, o.email AS owner_email, o.plan AS owner_plan FROM projects p JOIN users o ON o.id = p.user_id WHERE p.id = ?').bind(id).first();
+  const p = await db.prepare('SELECT p.*, o.name AS owner_name, o.email AS owner_email, o.plan AS owner_plan, o.trial_ends AS owner_trial_ends FROM projects p JOIN users o ON o.id = p.user_id WHERE p.id = ?').bind(id).first();
   if (!p) return null;
   if (p.user_id === u.id) return { p, role: 'owner' };
   const m = await db.prepare('SELECT role FROM members WHERE project_id = ? AND email = ?').bind(id, u.email).first();
+  if (m && m.role === 'editor') return { p, role: 'editor' };
+  // Company team logins see all of the owner's projects (while the owner has Pro or a trial)
+  const t = await db.prepare('SELECT role FROM team WHERE owner_id = ? AND email = ?').bind(p.user_id, u.email).first();
+  if (t && proFeatures({ plan: p.owner_plan, email: p.owner_email, trial_ends: p.owner_trial_ends }, curEnv)) return { p, role: ROLE_PROJECT[t.role] || 'viewer', team: t.role };
   return m ? { p, role: m.role } : null;
 }
 const canEdit = (a) => !!a && (a.role === 'owner' || a.role === 'editor');
@@ -176,11 +200,52 @@ const adminEmails = (env) => [env.OWNER_EMAIL, ...String(env.ADMIN_EMAILS || '')
 const isAdmin = (u, env) => !!u && adminEmails(env).includes(u.email);
 const inTrial = (u) => !!u.trial_ends && u.trial_ends > Date.now();
 const proFeatures = (u, env) => isPro(u, env) || inTrial(u);
-async function allProjects(db, u) {
+async function allProjects(db, u, ws) {
+  if (ws) { // working in someone's company workspace: their projects, with the role's access
+    const rows = (await db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC LIMIT 500').bind(ws.owner.id).all()).results;
+    return rows.map((p) => ({ p: { ...p, owner_name: ws.owner.name || ws.owner.email }, role: ROLE_PROJECT[ws.role] || 'viewer' }));
+  }
   const own = (await db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY updated_at DESC LIMIT 500').bind(u.id).all()).results.map((p) => ({ p, role: 'owner' }));
   const shared = (await db.prepare(`SELECT p.*, m.role AS m_role, o.name AS owner_name, o.email AS owner_email FROM members m
     JOIN projects p ON p.id = m.project_id JOIN users o ON o.id = p.user_id WHERE m.email = ? ORDER BY p.updated_at DESC LIMIT 500`).bind(u.email).all()).results.map((p) => ({ p, role: p.m_role }));
   return [...own, ...shared].sort((a, b) => b.p.updated_at - a.p.updated_at);
+}
+
+let curEnv = {}; // the Worker's env for helpers that need it (OWNER_EMAIL for Pro checks); set at the start of each request
+
+// Which company workspace this request works in: null = the user's own account, false = asked for one they are not part of.
+// The app sends the X-Workspace header (owner's user id); image and file links use ?ws= because <img> can't send headers.
+async function workspaceOf(db, request, u, env, url) {
+  const id = Number(request.headers.get('X-Workspace') || (url && url.searchParams.get('ws')) || 0);
+  if (!id || id === u.id) return null;
+  const row = await db.prepare('SELECT t.role, o.id, o.email, o.name, o.plan, o.trial_ends FROM team t JOIN users o ON o.id = t.owner_id WHERE t.owner_id = ? AND t.email = ?').bind(id, u.email).first();
+  if (!row || !proFeatures(row, env) || !ROLE_DOCS[row.role]) return false;
+  return { owner: { id: row.id, email: row.email, name: row.name, plan: row.plan, trial_ends: row.trial_ends }, role: row.role };
+}
+// Workspaces (company teams) this person belongs to, for the switcher
+async function workspacesFor(db, u, env) {
+  const rows = (await db.prepare('SELECT t.owner_id, t.role, o.name, o.email, o.plan, o.trial_ends FROM team t JOIN users o ON o.id = t.owner_id WHERE t.email = ? AND t.owner_id != ?').bind(u.email, u.id).all()).results;
+  const out = [];
+  for (const r of rows.filter((x) => proFeatures(x, env) && ROLE_DOCS[x.role])) {
+    let company = '';
+    try { const c = await db.prepare("SELECT data FROM user_docs WHERE user_id = ? AND kind = 'company'").bind(r.owner_id).first(); company = c ? ((JSON.parse(c.data) || {}).profile || {}).name || '' : ''; } catch (e) { /* no company details */ }
+    out.push({ owner: r.owner_id, name: company || r.name || r.email, person: r.name || r.email, role: r.role });
+  }
+  return out;
+}
+// Write one line to the activity feed. throttle (minutes): skip if the same person did the same thing to the same item recently (autosave!)
+async function logActivity(db, { owner, area, project = null, actorId = null, actor = '', kind, ref = '', data = {}, throttle = 0 }) {
+  try {
+    const now = Date.now();
+    if (throttle) {
+      const recent = await db.prepare('SELECT 1 FROM activity WHERE owner_id = ? AND kind = ? AND ref = ? AND IFNULL(actor_id, 0) = ? AND IFNULL(project_id, 0) = ? AND created_at > ?')
+        .bind(owner, kind, ref, actorId || 0, project || 0, now - throttle * 60000).first();
+      if (recent) return;
+    }
+    await db.prepare('INSERT INTO activity (owner_id, area, project_id, actor_id, actor, kind, ref, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(owner, area, project, actorId, String(actor || '').slice(0, 100), kind, String(ref).slice(0, 60), JSON.stringify(data).slice(0, 2000), now).run();
+    if (Math.random() < 0.02) await db.prepare('DELETE FROM activity WHERE created_at < ?').bind(now - 120 * 86400000).run(); // keep four months
+  } catch (e) { /* the feed is best effort: never break the real action */ }
 }
 
 const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
@@ -217,9 +282,13 @@ async function files(request, env, projectId, name, del, post) {
 // Company files (certificates, letters, logo): PDFs or images, private to the account that uploaded them. Keys u<userId>/<random>.<ext>
 const USER_FILE_TYPES = { ...IMAGE_TYPES, 'application/pdf': 'pdf' };
 const MAX_USER_FILE_BYTES = 10_000_000;
-async function userFiles(request, env, name, del, post) {
-  const u = await getUser(request, env.DB);
-  if (!u) return fail('signed_out', 401);
+async function userFiles(request, env, name, del, post, url) {
+  const me = await getUser(request, env.DB);
+  if (!me) return fail('signed_out', 401);
+  // In a company workspace the files belong to the owner (logo, receipts, location photos)
+  const ws = await workspaceOf(env.DB, request, me, env, url);
+  if (ws === false) return fail('no_workspace', 403);
+  const u = ws ? ws.owner : me;
   if (!env.FILES) return fail('storage_unavailable', 503);
   if (!name) {
     if (!post) return fail('not_found', 404);
@@ -365,6 +434,7 @@ function buildIcs(ownerName, row) {
 
 async function api(request, env, url) {
   if (!env.DB) return fail('unavailable', 503);
+  curEnv = env;
   try { await init(env.DB); } catch { return json({ error: 'starting' }, 503, { 'Retry-After': '3' }); }
   const db = env.DB;
   const path = url.pathname;
@@ -384,7 +454,7 @@ async function api(request, env, url) {
   const fm = path.match(/^\/api\/projects\/(\d+)\/files(?:\/([a-z0-9]{8,40}\.(?:jpg|png|webp))(\/delete)?)?$/);
   if (fm) return files(request, env, Number(fm[1]), fm[2], !!fm[3], post);
   const uf = path.match(/^\/api\/me\/files(?:\/([a-z0-9]{8,40}\.(?:jpg|png|webp|pdf))(\/delete)?)?$/);
-  if (uf) return userFiles(request, env, uf[1], !!uf[2], post);
+  if (uf) return userFiles(request, env, uf[1], !!uf[2], post, url);
 
   let body = {};
   if (post) {
@@ -399,7 +469,7 @@ async function api(request, env, url) {
     if (!u) return fail('signed_out', 401);
     return json({ email: u.email, name: u.name, plan: isPro(u, env) ? 'pro' : inTrial(u) ? 'trial' : 'free', paid: u.plan === 'pro', plan_period: u.plan_period || null, lang: u.lang,
       trial_ends: u.trial_ends || null, trial_days_left: inTrial(u) ? Math.ceil((u.trial_ends - Date.now()) / 86400000) : 0,
-      admin: isAdmin(u, env), stage: env.STAGE || 'live',
+      admin: isAdmin(u, env), stage: env.STAGE || 'live', id: u.id, workspaces: await workspacesFor(db, u, env),
       limits: { projects: isPro(u, env) ? null : FREE_PROJECT_LIMIT }, payments: !!payfastConfig(env),
       prices: Object.fromEntries(Object.entries(PLANS).map(([k, v]) => [k, { amount: v.recurring, trial_days: v.trialDays }])) });
   }
@@ -453,6 +523,7 @@ async function api(request, env, url) {
     if (await tooMany(db, 'confirm:' + cm[1], 20)) return fail('too_many', 429);
     await noteAttempt(db, 'confirm:' + cm[1]);
     await db.prepare('UPDATE requests SET status = ?, note = ?, responded_at = ? WHERE token = ?').bind(answer, cleanText(body.note, 300), Date.now(), cm[1]).run();
+    { const i = JSON.parse(r.info); await logActivity(db, { owner: r.owner_id, area: 'planner', actor: r.name || r.email, kind: answer === 'confirmed' ? 'confirm' : 'decline', ref: r.ref, data: { label: i.label || '', start: i.start || '', end: i.end || '', note: cleanText(body.note, 200) } }); }
     // Let the producer know (only if email sending is switched on)
     if (env.MAIL_FROM && (env.EMAIL || env.RESEND_API_KEY) && r.owner_email) {
       const info = JSON.parse(r.info);
@@ -469,7 +540,10 @@ async function api(request, env, url) {
     if (!r || r.status === 'cancelled') return fail('not_found', 404);
     const pub = (x) => ({ status: x.status, title: x.title, body: x.body, company: x.company, signer_name: x.signer_name, lang: x.lang, signed_at: x.signed_at, signed_name: x.signed_name, body_hash: x.body_hash });
     if (!post) {
-      if (!r.viewed_at) await db.prepare('UPDATE signatures SET viewed_at = ? WHERE token = ?').bind(Date.now(), sg[1]).run();
+      if (!r.viewed_at) {
+        await db.prepare('UPDATE signatures SET viewed_at = ? WHERE token = ?').bind(Date.now(), sg[1]).run();
+        await logActivity(db, { owner: r.owner_id, area: 'contracts', actor: r.signer_name || r.signer_email, kind: 'viewed', ref: r.ref, data: { title: r.title } });
+      }
       return json(pub(r));
     }
     if (r.status !== 'pending') return fail('already_signed', 409);
@@ -481,6 +555,7 @@ async function api(request, env, url) {
     const now = Date.now(), hash = await sha256(r.body);
     await db.prepare("UPDATE signatures SET status = 'signed', signed_at = ?, signed_name = ?, signature = ?, ip = ?, ua = ?, body_hash = ?, consent = 1 WHERE token = ? AND status = 'pending'")
       .bind(now, name, sig, request.headers.get('CF-Connecting-IP') || '', cleanText(request.headers.get('User-Agent'), 300), hash, sg[1]).run();
+    await logActivity(db, { owner: r.owner_id, area: 'contracts', actor: name, kind: 'signed', ref: r.ref, data: { title: r.title } });
     const owner = await db.prepare('SELECT name, email FROM users WHERE id = ?').bind(r.owner_id).first();
     if (owner && owner.email && env.MAIL_FROM && (env.EMAIL || env.RESEND_API_KEY)) {
       const msg = `${name} signed / het geteken: ${r.title}`;
@@ -511,6 +586,10 @@ async function api(request, env, url) {
   // Everything below needs a signed-in user
   const u = await getUser(request, db);
   if (!u) return fail('signed_out', 401);
+  // Working in a company workspace? (null = own account). Asking for one you're not in (any more) is refused.
+  const ws = await workspaceOf(db, request, u, env, url);
+  if (ws === false) return fail('no_workspace', 403);
+  const actor = u.name || u.email;
 
   // POPIA: people may delete their account and everything in it (password required)
   if (path === '/api/me/delete' && post) {
@@ -536,6 +615,9 @@ async function api(request, env, url) {
       db.prepare('DELETE FROM signatures WHERE owner_id = ?').bind(u.id),
       db.prepare('DELETE FROM cal_feeds WHERE owner_id = ?').bind(u.id),
       db.prepare('DELETE FROM comments WHERE user_id = ?').bind(u.id),
+      db.prepare('DELETE FROM team WHERE owner_id = ? OR email = ?').bind(u.id, u.email),
+      db.prepare('DELETE FROM activity WHERE owner_id = ?').bind(u.id),
+      db.prepare('DELETE FROM activity_seen WHERE user_id = ? OR owner_id = ?').bind(u.id, u.id),
       db.prepare('DELETE FROM users WHERE id = ?').bind(u.id),
     ]);
     return json({ ok: true }, 200, { 'Set-Cookie': `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0` });
@@ -607,17 +689,21 @@ async function api(request, env, url) {
 
   // ---- Projects ----
   if (path === '/api/projects') {
-    if (!post) return json({ projects: (await allProjects(db, u)).map((x) => publicProject(x.p, x.role)) });
+    if (!post) return json({ projects: (await allProjects(db, u, ws)).map((x) => publicProject(x.p, x.role)) });
     const title = cleanText(body.title, 120);
     if (!title) return fail('title_needed', 400);
+    if (ws && ROLE_PROJECT[ws.role] !== 'editor') return fail('read_only', 403);
+    const owner = ws ? ws.owner : u; // in a company workspace, new projects belong to the company owner
     const kind = PROJECT_KINDS.has(body.kind) ? body.kind : 'feature';
-    const n = await db.prepare('SELECT COUNT(*) AS n FROM projects WHERE user_id = ?').bind(u.id).first();
+    const n = await db.prepare('SELECT COUNT(*) AS n FROM projects WHERE user_id = ?').bind(owner.id).first();
     if (n.n >= 500) return fail('too_many_projects', 400);
-    if (!isPro(u, env) && n.n >= FREE_PROJECT_LIMIT) return fail('pro_required', 402);
+    if (!isPro(owner, env) && n.n >= FREE_PROJECT_LIMIT) return fail('pro_required', 402);
     const now = Date.now();
     const r = await db.prepare('INSERT INTO projects (user_id, title, kind, logline, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(u.id, title, kind, cleanText(body.logline, 600), now, now).run();
-    return json({ project: publicProject(await ownProject(db, u.id, r.meta.last_row_id)) });
+      .bind(owner.id, title, kind, cleanText(body.logline, 600), now, now).run();
+    if (ws) await logActivity(db, { owner: owner.id, area: 'project', project: r.meta.last_row_id, actorId: u.id, actor, kind: 'new_project', data: { title } });
+    const np = await ownProject(db, owner.id, r.meta.last_row_id);
+    return json({ project: ws ? publicProject({ ...np, owner_name: owner.name || owner.email }, 'editor') : publicProject(np) });
   }
 
   let m = path.match(/^\/api\/projects\/(\d+)(\/delete)?$/);
@@ -633,6 +719,7 @@ async function api(request, env, url) {
         db.prepare('DELETE FROM docs WHERE project_id = ?').bind(p.id),
         db.prepare('DELETE FROM members WHERE project_id = ?').bind(p.id),
         db.prepare('DELETE FROM comments WHERE project_id = ?').bind(p.id),
+        db.prepare('DELETE FROM activity WHERE project_id = ?').bind(p.id),
         db.prepare('DELETE FROM projects WHERE id = ?').bind(p.id),
       ]);
       try { await deleteProjectFiles(env, p.id); } catch (e) { /* storage hiccup: the project itself is gone */ }
@@ -685,6 +772,10 @@ async function api(request, env, url) {
     } else {
       await db.prepare('UPDATE projects SET updated_at = ? WHERE id = ?').bind(now, p.id).run();
     }
+    // Activity: someone else's edits (or the owner's, when others share the project). Once per person, project and module per half hour.
+    let others = u.id !== p.user_id;
+    if (!others) others = !!(await db.prepare('SELECT 1 FROM members WHERE project_id = ? UNION SELECT 1 FROM team WHERE owner_id = ? LIMIT 1').bind(p.id, p.user_id).first());
+    if (others) await logActivity(db, { owner: p.user_id, area: 'project', project: p.id, actorId: u.id, actor, kind: 'edit', ref: kind, data: { title: p.title }, throttle: 30 });
     return json({ ok: true, version, updated_at: now });
   }
 
@@ -740,6 +831,7 @@ async function api(request, env, url) {
       const now = Date.now(), scene = cleanText(body.scene, 40);
       const r = await db.prepare('INSERT INTO comments (project_id, user_id, author, scene, text, created_at) VALUES (?, ?, ?, ?, ?, ?)')
         .bind(p.id, u.id, u.name || u.email, scene, text, now).run();
+      await logActivity(db, { owner: p.user_id, area: 'project', project: p.id, actorId: u.id, actor, kind: 'comment', data: { title: p.title, text: text.slice(0, 160), scene } });
       return json({ comment: { id: r.meta.last_row_id, author: u.name || u.email, scene, text, resolved: false, created_at: now, mine: true } });
     }
     const c = await db.prepare('SELECT id, user_id FROM comments WHERE id = ? AND project_id = ?').bind(Number(m[2]), p.id).first();
@@ -775,30 +867,35 @@ async function api(request, env, url) {
 
   // ---- Ask a crew member to confirm a booking (Pro / trial) ----
   if (path === '/api/planner/requests') {
+    { // in a company workspace, requests belong to the owner's planner (and need planner access)
+      const perm = ws ? ROLE_DOCS[ws.role].planner : 'w';
+      if (!perm || (post && perm !== 'w')) return fail(perm ? 'read_only' : 'no_access', 403);
+    }
+    const pu = ws ? ws.owner : u; // in a company workspace this belongs to the owner
     if (!post) {
-      const rows = (await db.prepare('SELECT token, ref, email, name, status, note, created_at, responded_at FROM requests WHERE owner_id = ? ORDER BY created_at DESC LIMIT 1000').bind(u.id).all()).results;
+      const rows = (await db.prepare('SELECT token, ref, email, name, status, note, created_at, responded_at FROM requests WHERE owner_id = ? ORDER BY created_at DESC LIMIT 1000').bind(pu.id).all()).results;
       return json({ requests: rows });
     }
-    if (!proFeatures(u, env)) return fail('pro_required', 402);
+    if (!proFeatures(pu, env)) return fail('pro_required', 402);
     const ref = cleanText(body.ref, 200), name = cleanText(body.name, 80), email = cleanText(body.email, 200).toLowerCase();
     if (!ref) return fail('bad_request', 400);
     if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail('bad_email', 400);
     const i = body.info || {};
     const info = { label: cleanText(i.label, 120), sub: cleanText(i.sub, 160), start: cleanText(i.start, 10), end: cleanText(i.end, 10), hours: Number(i.hours) || null, note: cleanText(i.note, 200), status: cleanText(i.status, 12) };
-    const n = await db.prepare('SELECT COUNT(*) AS n FROM requests WHERE owner_id = ? AND created_at >= ?').bind(u.id, Date.now() - 86400000).first();
+    const n = await db.prepare('SELECT COUNT(*) AS n FROM requests WHERE owner_id = ? AND created_at >= ?').bind(pu.id, Date.now() - 86400000).first();
     if (n.n >= 300) return fail('too_many', 429);
     // Re-use an open request for the same booking and person, but with the latest details
-    let r = await db.prepare("SELECT token FROM requests WHERE owner_id = ? AND ref = ? AND email = ? AND name = ? AND status = 'pending'").bind(u.id, ref, email, name).first();
+    let r = await db.prepare("SELECT token FROM requests WHERE owner_id = ? AND ref = ? AND email = ? AND name = ? AND status = 'pending'").bind(pu.id, ref, email, name).first();
     let token;
     if (r) { token = r.token; await db.prepare('UPDATE requests SET info = ? WHERE token = ?').bind(JSON.stringify(info), token).run(); }
     else {
       token = hex(crypto.getRandomValues(new Uint8Array(16)));
-      await db.prepare('INSERT INTO requests (token, owner_id, ref, email, name, info, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(token, u.id, ref, email, name, JSON.stringify(info), Date.now()).run();
+      await db.prepare('INSERT INTO requests (token, owner_id, ref, email, name, info, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(token, pu.id, ref, email, name, JSON.stringify(info), Date.now()).run();
     }
     const link = `${url.origin}/confirm.html?t=${token}`;
     let emailed = false;
     if (body.send && email && env.MAIL_FROM && (env.EMAIL || env.RESEND_API_KEY)) {
-      const who = u.name || u.email;
+      const who = pu.name || pu.email;
       const when = `${info.start}${info.end && info.end !== info.start ? ' – ' + info.end : ''}`;
       const text = `${who} would like to book you / wil jou bespreek:\n\n${info.label}${info.sub ? ' · ' + info.sub : ''}\n${when}${info.hours ? ' · ' + info.hours + 'h' : ''}${info.note ? '\n' + info.note : ''}\n\nAccept or decline / Aanvaar of weier:\n${link}`;
       const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#111;max-width:560px"><p>${escHtml(who)} would like to book you · <i>wil jou bespreek</i>:</p>
@@ -806,8 +903,8 @@ async function api(request, env, url) {
         <p style="font-size:15px">${escHtml(when)}${info.hours ? ' · ' + escHtml(info.hours) + 'h' : ''}</p>${info.note ? `<p>${escHtml(info.note)}</p>` : ''}
         <p><a href="${escHtml(link)}&a=yes" style="background:#16a34a;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold">✓ Accept · Aanvaar</a>
         &nbsp; <a href="${escHtml(link)}&a=no" style="background:#dc2626;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold">✕ Decline · Weier</a></p>
-        <p style="color:#888;font-size:12px">Draaiboek · ${escHtml(who)} &lt;${escHtml(u.email)}&gt;</p></div>`;
-      try { emailed = await sendMail(env, { from: env.MAIL_FROM, to: email, name, replyTo: u.email, subject: `${who}: ${info.label} · ${when}`, html, text }); } catch (e) { emailed = false; }
+        <p style="color:#888;font-size:12px">Draaiboek · ${escHtml(who)} &lt;${escHtml(pu.email)}&gt;</p></div>`;
+      try { emailed = await sendMail(env, { from: env.MAIL_FROM, to: email, name, replyTo: pu.email, subject: `${who}: ${info.label} · ${when}`, html, text }); } catch (e) { emailed = false; }
     }
     return json({ token, url: link, emailed, mail: !!(env.MAIL_FROM && (env.EMAIL || env.RESEND_API_KEY)) });
   }
@@ -830,38 +927,96 @@ async function api(request, env, url) {
 
   // ---- Contracts: send for signing (Pro / trial), list statuses, fetch a signed copy, cancel ----
   if (path === '/api/contracts/sign') {
+    { const perm = ws ? ROLE_DOCS[ws.role].contracts : 'w'; if (!perm || (post && perm !== 'w')) return fail(perm ? 'read_only' : 'no_access', 403); }
+    const cu = ws ? ws.owner : u; // in a company workspace this belongs to the owner
     if (!post) {
-      const rows = (await db.prepare('SELECT token, ref, status, signer_name, signer_email, created_at, viewed_at, signed_at, signed_name FROM signatures WHERE owner_id = ? ORDER BY created_at DESC LIMIT 2000').bind(u.id).all()).results;
+      const rows = (await db.prepare('SELECT token, ref, status, signer_name, signer_email, created_at, viewed_at, signed_at, signed_name FROM signatures WHERE owner_id = ? ORDER BY created_at DESC LIMIT 2000').bind(cu.id).all()).results;
       return json({ requests: rows });
     }
-    if (!proFeatures(u, env)) return fail('pro_required', 402);
+    if (!proFeatures(cu, env)) return fail('pro_required', 402);
     const ref = cleanText(body.ref, 60), title = cleanText(body.title, 160), text = String(body.body || '').slice(0, 60000);
     const name = cleanText(body.name, 100), email = cleanText(body.email, 200).toLowerCase();
     if (!ref || !title || !text.trim()) return fail('bad_request', 400);
     if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail('bad_email', 400);
-    const n = await db.prepare('SELECT COUNT(*) AS n FROM signatures WHERE owner_id = ? AND created_at >= ?').bind(u.id, Date.now() - 86400000).first();
+    const n = await db.prepare('SELECT COUNT(*) AS n FROM signatures WHERE owner_id = ? AND created_at >= ?').bind(cu.id, Date.now() - 86400000).first();
     if (n.n >= 200) return fail('too_many', 429);
     // A new request for the same contract replaces any open one
-    await db.prepare("UPDATE signatures SET status = 'cancelled' WHERE owner_id = ? AND ref = ? AND status = 'pending'").bind(u.id, ref).run();
+    await db.prepare("UPDATE signatures SET status = 'cancelled' WHERE owner_id = ? AND ref = ? AND status = 'pending'").bind(cu.id, ref).run();
     const token = hex(crypto.getRandomValues(new Uint8Array(16)));
     await db.prepare('INSERT INTO signatures (token, owner_id, ref, title, body, company, signer_name, signer_email, lang, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .bind(token, u.id, ref, title, text, cleanText(body.company, 120) || u.name || '', name, email, body.lang === 'af' ? 'af' : 'en', Date.now()).run();
+      .bind(token, cu.id, ref, title, text, cleanText(body.company, 120) || cu.name || '', name, email, body.lang === 'af' ? 'af' : 'en', Date.now()).run();
     const link = `${url.origin}/sign.html?t=${token}`;
     let emailed = false;
     if (body.send && email && env.MAIL_FROM && (env.EMAIL || env.RESEND_API_KEY)) {
-      const who = cleanText(body.company, 120) || u.name || u.email;
+      const who = cleanText(body.company, 120) || cu.name || cu.email;
       const textMail = `${who} sent you a document to sign / het vir jou ’n dokument gestuur om te teken:\n\n${title}\n\n${link}`;
-      try { await sendMail(env, { from: env.MAIL_FROM, to: email, name, replyTo: u.email, subject: `✍ ${title}`, html: `<div style="font-family:Arial,sans-serif;font-size:14px"><p>${escHtml(who)} sent you a document to sign · <i>het vir jou ’n dokument gestuur om te teken</i>:</p><p style="font-size:17px;font-weight:bold">${escHtml(title)}</p><p><a href="${link}" style="display:inline-block;background:#4f46e5;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Read and sign · Lees en teken</a></p></div>`, text: textMail }); emailed = true; } catch (e) { /* the link still works */ }
+      try { await sendMail(env, { from: env.MAIL_FROM, to: email, name, replyTo: cu.email, subject: `✍ ${title}`, html: `<div style="font-family:Arial,sans-serif;font-size:14px"><p>${escHtml(who)} sent you a document to sign · <i>het vir jou ’n dokument gestuur om te teken</i>:</p><p style="font-size:17px;font-weight:bold">${escHtml(title)}</p><p><a href="${link}" style="display:inline-block;background:#4f46e5;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">Read and sign · Lees en teken</a></p></div>`, text: textMail }); emailed = true; } catch (e) { /* the link still works */ }
     }
     return json({ token, link, emailed });
   }
   const sgo = path.match(/^\/api\/contracts\/sign\/([a-f0-9]{32})(\/cancel)?$/);
   if (sgo) {
-    const r = await db.prepare('SELECT * FROM signatures WHERE token = ? AND owner_id = ?').bind(sgo[1], u.id).first();
+    if (ws && !ROLE_DOCS[ws.role].contracts) return fail('no_access', 403);
+    if (ws && post && ROLE_DOCS[ws.role].contracts !== 'w') return fail('read_only', 403);
+    const r = await db.prepare('SELECT * FROM signatures WHERE token = ? AND owner_id = ?').bind(sgo[1], ws ? ws.owner.id : u.id).first();
     if (!r) return fail('not_found', 404);
     if (sgo[2] && post) { if (r.status === 'pending') await db.prepare("UPDATE signatures SET status = 'cancelled' WHERE token = ?").bind(sgo[1]).run(); return json({ ok: true }); }
     if (post) return fail('not_found', 404);
     return json({ request: r });
+  }
+
+  // ---- Company team logins (the owner manages them from their own account) ----
+  if (path === '/api/team' && !post) {
+    const rows = (await db.prepare('SELECT t.email, t.role, t.name, t.created_at, us.name AS uname FROM team t LEFT JOIN users us ON us.email = t.email WHERE t.owner_id = ? ORDER BY t.created_at').bind(u.id).all()).results;
+    return json({ members: rows.map((r) => ({ email: r.email, role: r.role, name: r.name || r.uname || '', joined: !!r.uname, created_at: r.created_at })), allowed: proFeatures(u, env), max: MAX_TEAM });
+  }
+  if (path === '/api/team' && post) {
+    if (ws) return fail('owner_only', 403);
+    if (!proFeatures(u, env)) return fail('pro_required', 402);
+    const email = cleanText(body.email, 200).toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email === u.email) return fail('bad_email', 400);
+    const role = ROLE_DOCS[body.role] ? body.role : 'coordinator';
+    const name = cleanText(body.name, 80);
+    const exists = await db.prepare('SELECT 1 FROM team WHERE owner_id = ? AND email = ?').bind(u.id, email).first();
+    if (!exists) {
+      const n = await db.prepare('SELECT COUNT(*) AS n FROM team WHERE owner_id = ?').bind(u.id).first();
+      if (n.n >= MAX_TEAM) return fail('too_many_team', 400);
+      await db.prepare('INSERT INTO team (owner_id, email, role, name, created_at) VALUES (?, ?, ?, ?, ?)').bind(u.id, email, role, name, Date.now()).run();
+    } else await db.prepare("UPDATE team SET role = ?, name = CASE WHEN ? = '' THEN name ELSE ? END WHERE owner_id = ? AND email = ?").bind(role, name, name, u.id, email).run();
+    let emailed = false;
+    if (!exists && env.MAIL_FROM && (env.EMAIL || env.RESEND_API_KEY)) {
+      const who = u.name || u.email, link = `${url.origin}/app.html`;
+      const msg = `${who} added you to their team on Draaiboek.\n${who} het jou by hul span op Draaiboek gevoeg.\n\nSign in or create an account with this email address, then choose the workspace at the top.\nTeken in of skep ’n rekening met hierdie e-posadres en kies dan die werkruimte bo-aan.\n${link}`;
+      try { emailed = await sendMail(env, { from: env.MAIL_FROM, to: email, name, replyTo: u.email, subject: `${who} · Draaiboek`, html: `<div style="font-family:Arial,sans-serif;font-size:14px;white-space:pre-wrap">${escHtml(msg)}</div>`, text: msg }); } catch (e) { emailed = false; }
+    }
+    return json({ ok: true, emailed });
+  }
+  if (path === '/api/team/remove' && post) { // the owner removes someone, or a member leaves a workspace (owner = that workspace)
+    const email = cleanText(body.email, 200).toLowerCase();
+    if (body.owner) { await db.prepare('DELETE FROM team WHERE owner_id = ? AND email = ?').bind(Number(body.owner) || 0, u.email).run(); return json({ ok: true }); }
+    if (ws) return fail('owner_only', 403);
+    await db.prepare('DELETE FROM team WHERE owner_id = ? AND email = ?').bind(u.id, email).run();
+    return json({ ok: true });
+  }
+
+  // ---- Activity feed (the bell) ----
+  if (path === '/api/activity') {
+    const ctx = ws ? ws.owner.id : u.id;
+    if (post) { // mark everything seen
+      await db.prepare('INSERT INTO activity_seen (user_id, owner_id, seen_at) VALUES (?, ?, ?) ON CONFLICT (user_id, owner_id) DO UPDATE SET seen_at = excluded.seen_at').bind(u.id, ctx, Date.now()).run();
+      return json({ ok: true });
+    }
+    let rows;
+    if (ws) {
+      const areas = ['project', ...Object.keys(ROLE_DOCS[ws.role])];
+      rows = (await db.prepare(`SELECT * FROM activity WHERE owner_id = ? AND IFNULL(actor_id, 0) != ? AND area IN (${areas.map(() => '?').join(',')}) ORDER BY id DESC LIMIT 50`).bind(ctx, u.id, ...areas).all()).results;
+    } else {
+      rows = (await db.prepare(`SELECT * FROM activity WHERE (owner_id = ? OR (area = 'project' AND project_id IN (SELECT project_id FROM members WHERE email = ?))) AND IFNULL(actor_id, 0) != ? ORDER BY id DESC LIMIT 50`).bind(u.id, u.email, u.id).all()).results;
+    }
+    const seen = await db.prepare('SELECT seen_at FROM activity_seen WHERE user_id = ? AND owner_id = ?').bind(u.id, ctx).first();
+    const seenAt = seen ? seen.seen_at : 0;
+    return json({ items: rows.map((r) => ({ id: r.id, kind: r.kind, area: r.area, project: r.project_id, actor: r.actor, ref: r.ref, data: JSON.parse(r.data || '{}'), at: r.created_at, unread: r.created_at > seenAt })),
+      unread: rows.filter((r) => r.created_at > seenAt).length, seen_at: seenAt });
   }
 
   // ---- Per-user documents (e.g. the crew planner, which spans all projects) ----
@@ -869,27 +1024,34 @@ async function api(request, env, url) {
   if (um) {
     const kind = um[1];
     if (!USER_DOC_KINDS.has(kind)) return fail('not_found', 404);
-    const row = await db.prepare('SELECT data, version, updated_at FROM user_docs WHERE user_id = ? AND kind = ?').bind(u.id, kind).first();
-    if (!post) return json(row ? { data: JSON.parse(row.data), version: row.version, updated_at: row.updated_at } : { data: null, version: 0 });
+    // In a company workspace: the owner's document, if the role may see it (shortcuts stay personal)
+    const inWs = ws && kind !== 'prefs';
+    const perm = inWs ? ROLE_DOCS[ws.role][kind] : 'w';
+    if (!perm) return fail('no_access', 403);
+    const target = inWs ? ws.owner : u;
+    const row = await db.prepare('SELECT data, version, updated_at FROM user_docs WHERE user_id = ? AND kind = ?').bind(target.id, kind).first();
+    if (!post) return json(row ? { data: JSON.parse(row.data), version: row.version, updated_at: row.updated_at, access: perm } : { data: null, version: 0, access: perm });
+    if (perm !== 'w') return fail('read_only', 403);
     const data = JSON.stringify(body.data ?? null);
     if (data.length > MAX_DOC_BYTES) return fail('too_large', 413);
     const base = Number(body.version) || 0, now = Date.now();
     if (row && !body.force && base !== row.version) return json({ error: 'conflict', version: row.version, data: JSON.parse(row.data) }, 409);
     if (!row) {
-      try { await db.prepare('INSERT INTO user_docs (user_id, kind, data, version, updated_at) VALUES (?, ?, ?, 1, ?)').bind(u.id, kind, data, now).run(); }
+      try { await db.prepare('INSERT INTO user_docs (user_id, kind, data, version, updated_at) VALUES (?, ?, ?, 1, ?)').bind(target.id, kind, data, now).run(); }
       catch { return fail('conflict', 409); }
     } else {
       const r = await db.prepare('UPDATE user_docs SET data = ?, version = ?, updated_at = ? WHERE user_id = ? AND kind = ? AND version = ?')
-        .bind(data, row.version + 1, now, u.id, kind, row.version).run();
+        .bind(data, row.version + 1, now, target.id, kind, row.version).run();
       if (r.meta && r.meta.changes === 0) return fail('conflict', 409);
     }
-    if (kind === 'planner') await syncPlannerAccess(db, u, env, body.data);
+    if (kind === 'planner') await syncPlannerAccess(db, target, env, body.data);
+    if (inWs) await logActivity(db, { owner: target.id, area: kind, actorId: u.id, actor, kind: 'edit_doc', ref: kind, throttle: 30 });
     return json({ ok: true, version: row ? row.version + 1 : 1, updated_at: now });
   }
 
   // ---- Crew planner: what it needs from every project in one trip ----
   if (path === '/api/planner' && !post) {
-    const projects = (await allProjects(db, u)).slice(0, 200);
+    const projects = (await allProjects(db, u, ws)).slice(0, 200);
     const out = [];
     for (const { p, role } of projects) {
       const docs = (await db.prepare("SELECT kind, data FROM docs WHERE project_id = ? AND kind IN ('script', 'breakdown', 'schedule', 'contacts', 'post')").bind(p.id).all()).results;
