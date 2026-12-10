@@ -16,6 +16,8 @@
   const { h, money } = Production;
   const TASKS = ['preprod', 'shoot', 'edit', 'colour', 'sound', 'travel', 'admin', 'off'];
   const STATUSES = ['pencil', 'pencil2', 'confirmed', 'declined'];
+  // Post schedule phases → planner task colours
+  const POST_KIND = { offline: 'edit', online: 'edit', review: 'edit', vfx: 'edit', gfx: 'edit', delivery: 'edit', other: 'edit', grade: 'colour', sound: 'sound', music: 'sound' };
   const COLORS = ['#6366f1', '#0ea5e9', '#f59e0b', '#10b981', '#ec4899', '#8b5cf6', '#ef4444', '#14b8a6', '#eab308', '#f97316'];
   const ZOOM = { days: { w: 46, weeks: 5, step: 7 }, weeks: { w: 22, weeks: 13, step: 28 }, months: { w: 9, weeks: 52, step: 91 } };
   const GROUP_ORDER = ['team', 'cast', 'crew', 'extras', 'other', 'gear'];
@@ -71,7 +73,7 @@
     if (e < s) return 0;
     let all = 0, wk = 0;
     for (let d = s; d <= e; d = addDays(d, 1)) { all++; if (!isOffDay(d)) wk++; }
-    if (bar.auto) return all;
+    if (bar.auto && !bar.postAuto) return all; // post schedule tasks are workdays, like normal bookings
     let anyWorkdayInBooking = false;
     for (let d = bar.start; d <= bar.end; d = addDays(d, 1)) if (!isOffDay(d)) { anyWorkdayInBooking = true; break; }
     return anyWorkdayInBooking ? wk : all;
@@ -107,7 +109,7 @@
     if (shared) pane.querySelectorAll('.own').forEach((e) => { e.hidden = true; });
     const body = pane.querySelector('.fl-body'), rangeEl = pane.querySelector('.pl-range'), clashEl = pane.querySelector('.pl-clash'), projSel = pane.querySelector('.fl-proj');
     const saver = shared ? null : Production.docSaver(null, 'planner', pane.querySelector('.se-status'), () => { buildAuto(); draw(); });
-    let autoGear = [], gearRowsCache = [];
+    let autoGear = [], autoPost = [], gearRowsCache = [];
     let projects = [], auto = [], people = new Map(), byName = new Map(), start = monday(new Date()), search = '', filter = '', scrollLeft = null;
     let sharedData = null, requests = {}, localView = { zoom: 'days', view: 'people' };
     const P = () => (saver ? saver.data : localView);
@@ -143,7 +145,7 @@
       // Team first: their rates and hours win over what projects say
       (P().team || []).forEach((m) => { if (m.name || m.email) addPerson(m.name, m.email, null, m.role, { team: true, capacity: num(m.capacity) || DEFAULT_CAP, phone: m.phone || '', rate: rate(m.rate), unit: m.unit === 'hour' ? 'hour' : 'day', days: Array.isArray(m.days) && m.days.length ? m.days.slice() : undefined, tags: String(m.tags || '').split(',').map((x) => x.trim()).filter(Boolean) }); });
       // Gear named exactly like an Equipment or Vehicles element in a breakdown is booked on that scene's shoot days
-      autoGear = [];
+      autoGear = []; autoPost = [];
       const gearByName = new Map(gearList().filter((g) => g.name).map((g) => [g.name.trim().toLowerCase(), g.id]));
       projects.forEach((p) => {
         const days = ((p.docs.schedule || {}).days || []).filter((d) => d.date);
@@ -156,6 +158,15 @@
           const found = new Set();
           (d.items || []).forEach((i) => { if (i.k !== 's') return; const tags = (bd[i.id] || {}).tags || {}; [...(tags.equipment || []), ...(tags.vehicles || [])].forEach((n) => { const id = gearByName.get(String(n).trim().toLowerCase()); if (id) found.add(id); }); });
           found.forEach((id) => autoGear.push({ gear: id, project: p.id, date: d.date }));
+        });
+        // Post schedule (Finish → Post schedule): tasks with people book them on the task's dates, unless the task says "don't book"
+        (((p.docs.postplan || {}).tasks) || []).forEach((tk) => {
+          if (tk.milestone || tk.book === 'none' || !tk.start || !Array.isArray(tk.people)) return;
+          tk.people.forEach((name) => {
+            const k = addPerson(name, null, null, null); if (!k) return;
+            autoPost.push({ person: k, project: p.id, start: tk.start, end: tk.end && tk.end >= tk.start ? tk.end : tk.start, note: tk.name || '', task: tk.id,
+              status: tk.book === 'confirmed' ? 'confirmed' : 'pencil', kind: POST_KIND[tk.phase] || 'edit' });
+          });
         });
         crew.forEach((x) => {
           const dayRate = x.per === 'day' ? rate(x.rate) : x.per === 'week' ? rate(x.rate) / 5 : 0;
@@ -218,6 +229,11 @@
         for (let i = 1; i < dates.length; i++) { if (dayDiff(prev, dates[i]) !== 1) { push(s, prev); s = dates[i]; } prev = dates[i]; }
         if (s) push(s, prev);
       });
+      autoPost.filter((b) => b.person === p.key && (!flt || flt === 'p:' + b.project)).forEach((b) => {
+        const ref = `t:${b.project}:${b.task}:${p.key}`, rq = reqFor(ref);
+        out.push({ ref, start: b.start, end: b.end, kind: b.kind, auto: true, postAuto: true, hours: p.capacity, color: colorOfProject(b.project), label: titleOfProject(b.project), sub: b.note, link: b.project,
+          status: rq && rq.status === 'declined' ? 'declined' : rq && rq.status === 'confirmed' ? 'confirmed' : b.status, reply: rq ? rq.status : null, person: p.name });
+      });
       (P().bookings || []).filter((b) => resolve(b.person) === p.key && (!flt || flt === (b.project ? 'p:' + b.project : b.job ? 'j:' + b.job : 'x'))).forEach((b) => {
         const k = task(b.kind), hrs = num(b.hours) || p.capacity, lab = barLabel(b), rq = reqFor(b.id);
         out.push({ id: b.id, ref: b.id, start: b.start, end: b.end || b.start, kind: k, auto: false, hours: hrs, partial: hrs < p.capacity, status: statusOf(b), reply: rq ? rq.status : null, person: p.name,
@@ -247,7 +263,7 @@
     function overbooked(row) {
       const load = {}, off = {};
       row.away = new Set();
-      row.bars.forEach((b) => { if (b.status === 'declined') return; for (let d = b.start; d <= b.end; d = addDays(d, 1)) { if (b.kind === 'off') off[d] = true; else { load[d] = (load[d] || 0) + (b.hours || row.capacity); if (!worksOn(row.days, d)) row.away.add(d); } } });
+      row.bars.forEach((b) => { if (b.status === 'declined') return; for (let d = b.start; d <= b.end; d = addDays(d, 1)) { if (b.postAuto && isOffDay(d)) continue; if (b.kind === 'off') off[d] = true; else { load[d] = (load[d] || 0) + (b.hours || row.capacity); if (!worksOn(row.days, d)) row.away.add(d); } } });
       const out = new Set(row.away);
       Object.keys(load).forEach((d) => { if (load[d] > row.capacity + 0.01 || off[d]) out.add(d); });
       return out;
@@ -428,7 +444,8 @@
         if (!b.auto) {
           el.appendChild(h('span', 'fl-grip l')); el.appendChild(h('span', 'fl-grip r'));
           el.addEventListener('pointerdown', (ev) => startBarDrag(ev, b, el, W));
-        } else el.onclick = () => autoDialog(b);
+        } else if (b.postRow) el.onclick = () => { location.hash = `#/p/${b.link}/postplan`; };
+        else el.onclick = () => autoDialog(b);
         if (b.gear && !b.auto) el.classList.add('gearbar');
         return el;
       };
@@ -536,6 +553,12 @@
       const push = (a, z) => bars.push({ start: a, end: z, kind: 'shoot', auto: true, color: colorOfProject(p.id), label: p.title, sub: peopleCount(crewN), link: p.id, projectRow: true });
       for (let i = 1; i < days.length; i++) { if (dayDiff(prev, days[i]) !== 1) { push(s, prev); s = days[i]; } prev = days[i]; }
       if (s) push(s, prev);
+      // Post schedule: one bar from the first task to the last
+      const pt = (((p.docs.postplan || {}).tasks) || []).filter((tk) => tk.start);
+      if (pt.length) {
+        const a0 = pt.map((tk) => tk.start).sort()[0], z0 = pt.map((tk) => (tk.end && tk.end >= tk.start ? tk.end : tk.start)).sort().pop();
+        bars.push({ start: a0, end: z0, kind: 'edit', auto: true, postAuto: true, color: colorOfProject(p.id), label: p.title, sub: t('mod_postplan'), link: p.id, projectRow: true, postRow: true });
+      }
       P().bookings.filter((b) => String(b.project) === String(p.id)).forEach((b) => bars.push(manualBar(b, whoOf(b))));
       const cost = totalCost((b) => b.link === p.id || String(b.project || '') === String(p.id));
       return rowShell(p.title, [t('pl_shoot_days', { n: days.length }), peopleCount(crewN), cost ? money(cost) : ''].filter(Boolean).join(' · '), colorOfProject(p.id), () => { location.hash = `#/p/${p.id}/schedule`; }, bars, grid, barEl, tw, 'p:' + p.id);
@@ -655,7 +678,8 @@
       f.append(h('div', 'rq-sum', `${bar.person} · ${bar.label}`), h('div', 'muted small', `${bar.sub || ''} · ${fmtRange(bar.start, bar.end)}`), h('p', 'muted small', t('pl_auto')));
       const row = h('div', 'rq-actions');
       const ask = h('button', 'btn small', '✓ ' + t('rq_ask')); ask.type = 'button'; ask.onclick = () => { close(); requestDialog(bar.person, bar); };
-      const open = h('button', 'btn ghost small', t('rq_open_schedule')); open.type = 'button'; open.onclick = () => { close(); location.hash = `#/p/${bar.link}/${bar.gearAuto ? 'breakdown' : 'schedule'}`; };
+      const open = h('button', 'btn ghost small', bar.postAuto ? t('gt_open') : t('rq_open_schedule')); open.type = 'button'; open.onclick = () => { close(); location.hash = `#/p/${bar.link}/${bar.gearAuto ? 'breakdown' : bar.postAuto ? 'postplan' : 'schedule'}`; };
+      if (bar.postAuto) f.querySelector('p.muted').textContent = t('pl_auto_post', { s: t('st_' + (bar.status || 'pencil')) });
       if (bar.gearAuto) { f.lastChild.textContent = t('pl_auto_gear'); row.append(open); } else row.append(ask, open);
       f.appendChild(row);
       const close = App.dialog(t('rq_booking'), f, t('back'), () => {});

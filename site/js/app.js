@@ -9,10 +9,10 @@
     { group: 'group_write', items: [['script', '✎'], ['beats', '▤']] },
     { group: 'group_plan', items: [['breakdown', '◧'], ['shots', '▦'], ['storyboard', '▣']] },
     { group: 'group_shoot', items: [['schedule', '☰'], ['callsheets', '✉']] },
-    { group: 'group_manage', items: [['budget', 'R'], ['contacts', '☺']] },
-    { group: 'group_post', items: [['post', '🎞']] },
+    { group: 'group_manage', items: [['budget', 'R'], ['contacts', '☺'], ['media', '🗂']] },
+    { group: 'group_post', items: [['post', '🎞'], ['postplan', '▥']] },
   ];
-  const BUILT = { script: () => ScriptEditor, beats: () => BeatBoard, breakdown: () => Breakdown, shots: () => ShotList, storyboard: () => Storyboard, schedule: () => Schedule, callsheets: () => CallSheets, budget: () => Budget, contacts: () => Contacts, post: () => Post };
+  const BUILT = { script: () => ScriptEditor, beats: () => BeatBoard, breakdown: () => Breakdown, shots: () => ShotList, storyboard: () => Storyboard, schedule: () => Schedule, callsheets: () => CallSheets, budget: () => Budget, contacts: () => Contacts, post: () => Post, postplan: () => PostPlan, media: () => MediaPool };
   // Company team logins: what each role may do in the owner's workspace (same table as the server's ROLE_DOCS). 'w' change, 'r' look, '' hidden.
   const ROLE_DOCS = {
     producer: { planner: 'w', books: 'w', people: 'w', company: 'w', pipeline: 'w', contracts: 'w', locations: 'w', expenses: 'w', ptemplates: 'w' },

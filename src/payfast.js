@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 // Studio includes 3 team logins; extra logins are the `seat` price each. No PayFast trial: every new account gets a 14-day trial in the app.
 export const PRICES = {
   solo:   { zar: { monthly: 149, annual: 1490 }, usd: { monthly: 12, annual: 120 }, usdZar: { monthly: 199, annual: 1990 } },
-  studio: { zar: { monthly: 449, annual: 4490 }, usd: { monthly: 35, annual: 350 }, usdZar: { monthly: 579, annual: 5790 } },
+  studio: { zar: { monthly: 549, annual: 5490 }, usd: { monthly: 39, annual: 390 }, usdZar: { monthly: 649, annual: 6490 } },
   seat:   { zar: { monthly: 79, annual: 790 },   usd: { monthly: 6, annual: 60 },    usdZar: { monthly: 99, annual: 990 } },
 };
 export const PAID_PLANS = ['solo', 'studio', 'broadcaster'];

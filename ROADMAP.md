@@ -101,6 +101,9 @@
 - [x] Round 2: Activity bell (confirmations, contracts, comments, team edits; desktop alerts) + Team logins with roles (producer, coordinator, bookkeeper) in company workspaces
 - [x] Plans: Free / Solo / Studio (+ extra logins) / Broadcaster, rand + dollar prices, plan locks, Admin gifts
 - [x] Video review: uploads, frame-accurate timed comments with drawings and ranges, client review links with approval, Resolve marker export
+- [x] Post schedule (Gantt) linked to the crew planner + project Media pool (files, folders, previews); Studio R549 / $39
+- [ ] Post schedule extras: drag to link tasks, task templates per project template, "Coming up" on the Overview
+- [ ] Media pool extras: send a video to Review, share a folder with a link, version stacks
 - [ ] Review extras: side-by-side compare of two cuts, extra storage add-on, watermarking, image/PDF review
 - [ ] Dollar billing through a merchant of record (e.g. Paddle) so international buyers pay in USD
 - [ ] Pricing section on the public homepage
