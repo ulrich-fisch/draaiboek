@@ -99,4 +99,7 @@
 - [x] Admin → Help guide (every feature documented; updated with every change) + i18n duplicate/missing check (tools/check-i18n.mjs)
 - [x] Round 1: Post-production per project (cuts, client feedback notes, feedback rounds, deliverables on the Overview), Expenses & profit (receipts, VAT, pay-backs, profit per project), Project templates (7 built-in + save your own)
 - [x] Round 2: Activity bell (confirmations, contracts, comments, team edits; desktop alerts) + Team logins with roles (producer, coordinator, bookkeeper) in company workspaces
+- [x] Plans: Free / Solo / Studio (+ extra logins) / Broadcaster, rand + dollar prices, plan locks, Admin gifts
+- [ ] Dollar billing through a merchant of record (e.g. Paddle) so international buyers pay in USD
+- [ ] Pricing section on the public homepage
 - [ ] Public help section (from the same guide, translated to Afrikaans)

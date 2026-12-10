@@ -19,29 +19,49 @@ Draaiboek runs in the browser on any computer, tablet or phone. There is nothing
 
 Next time, click \`Sign in\` and use the same email address and password.
 
-> Every new account gets a **14-day Pro trial**, no card needed. See "Plans, the trial and upgrading".`),
-    art('plans', 'Plans, the trial and upgrading', '2026-12-09', `
+> Every new account gets a **14-day free trial of Studio**, no card needed. See "Plans, the trial and upgrading".`),
+    art('plans', 'Plans, the trial and upgrading', '2026-12-10', `
+Draaiboek has four plans. Open them from the account menu (click your initial, top right) → \`Plan\`, or from any \`See plans\` button.
+
 ## Free
-- Up to 3 of your own projects.
-- Every project module: script, beat board, breakdown, shot list, storyboard, schedule, call sheets, budget, cast & crew.
+For writers and students.
+- Up to 3 projects.
+- Every project module: script, beat board, breakdown, shot list, storyboard, schedule, call sheets, budget, cast & crew, post-production.
 - PDF, Fountain and Final Draft export.
 
-## Pro
+## Solo
+For freelancers and one-person companies.
 - Unlimited projects.
-- Share projects with your team (editors and viewers).
-- Share the crew planner, calendar links for crew, "ask to confirm" booking links.
-- Send contracts for signing.
-- Email call sheets straight from Draaiboek (when email sending is switched on).
+- Share projects with clients and crew. People you invite to a project are free guests.
+- Crew planner, gear, locations, "ask to confirm" booking links and calendar links for crew.
+- Quotes & invoices, expenses and the address book.
+- Contracts with e-signature: 5 signing requests a month.
+
+## Studio
+For production companies with a team.
+- Everything in Solo.
+- **3 team logins** with roles (producer, coordinator, bookkeeper). Need more? Use \`−\` / \`+\` on the Studio card to add extra logins.
+- Unlimited e-signatures.
+- Clients pipeline, profit per project and company documents with expiry warnings.
+
+## Broadcaster
+For channels and large production houses: 10+ logins, onboarding and invoiced billing. Click \`Talk to us\`.
+
+## Prices and currency
+Switch between \`Monthly\` and \`Yearly\` (yearly = 2 months free), and between \`R · ZAR\` and \`$ · USD\`. South African visitors see rand first, everyone else dollars. Payments go through PayFast, which always charges in rand: with dollar prices the card shows a fixed rand amount (it says how much under the button) and the buyer's bank converts it.
 
 ## The trial
-New accounts get 14 days of Pro features free. During the trial you can still only have 3 projects. Your plan and the days left show in the account menu (click your initial, top right) and on the Overview page.
+New accounts get 14 days of everything in Studio free, no card needed (still up to 3 projects). Your plan and the days left show in the account menu and on the Overview page.
 
-## Upgrading
-1. Click your initial in the top right corner and choose \`Upgrade to Pro\` (or click \`Upgrade\` in the trial note).
-2. Choose your plan and pay securely through PayFast.
-3. Pro switches on as soon as PayFast confirms the payment.
+## Choosing, changing or cancelling
+1. Open the plans, pick monthly or yearly and the currency, and (for Studio) the number of team logins.
+2. Click \`Choose …\` and pay securely through PayFast. The plan switches on as soon as PayFast confirms the payment.
+3. To change plan or the number of logins later, open the plans again and click \`Switch to …\` or \`Update Studio\`. Pay for the new plan; the old subscription stops automatically, so you never pay twice.
 
-To stop Pro, open the account menu → \`Plan\` → \`Cancel Pro\`. Pro features stop straight away and PayFast stops the subscription.`),
+To stop paying, open the plans and click \`Cancel my subscription\` on the Free card. Your work stays. Anything your plan no longer includes opens look only.
+
+## What happens to things your plan doesn't include
+Menu items your plan doesn't include show a 🔒. They still open, so you can see your data, but look only, with a yellow banner and a \`See plans\` button. If you have more team members than your plan's logins, the people added first keep working and the rest wait ("waiting: over your plan's logins") until you add logins.`),
     art('find-way', 'Finding your way around', '2026-12-09', `
 ## The top bar
 - **Draaiboek** logo: back to the Overview page.
@@ -129,8 +149,8 @@ What is kept: crew roles and rates, budget lines and rates, the number of shoot 
 To delete one of your templates, click the × on it in the **Start from** list.
 
 > Templates are private to your account.`),
-    art('sharing', 'Share a project with your team', '2026-12-09', `
-Sharing needs Pro (or the trial).
+    art('sharing', 'Share a project with your team', '2026-12-10', `
+Sharing needs a paid plan (Solo or Studio) or the trial. The people you invite never cost extra.
 
 1. Open the project and click \`Share\` in the top bar.
 2. Type the person's email address, choose **Editor** (can change everything) or **Viewer** (can read and comment only) and click \`Invite\`.
@@ -378,8 +398,8 @@ The crew planner shows who works when, across all your projects and planner-only
 - **1st pencil / 2nd pencil**: provisional.
 - **Confirmed**.
 - **Declined**: kept for the record but not counted.`),
-    art('confirm', 'Ask crew to confirm a booking', '2026-12-09', `
-Pro / trial.
+    art('confirm', 'Ask crew to confirm a booking', '2026-12-10', `
+Solo, Studio or the trial.
 
 1. Click a booking → \`Ask to confirm\`.
 2. Send the link by email (if switched on), \`Copy link\`, or \`WhatsApp\`.
@@ -414,8 +434,8 @@ Click \`Costs\` to see rates and costs on bookings. \`Reports\` shows, per month
 - **Hours per person** and **hours per job**.
 
 Manual bookings bill working days only (not weekends or public holidays); shoot days count every day. Export as PDF or Excel.`),
-    art('sharing', 'Share the planner with your team', '2026-12-09', `
-Pro / trial. In \`Team\`, tick "Can see planner" for people (they need an email address). They sign in with that address and find your planner under **Team schedules** in the left menu. They see a view-only copy that updates whenever you open the planner, starting on their own schedule.`),
+    art('sharing', 'Share the planner with your team', '2026-12-10', `
+Solo, Studio or the trial. In \`Team\`, tick "Can see planner" for people (they need an email address). They sign in with that address and find your planner under **Team schedules** in the left menu. They see a view-only copy that updates whenever you open the planner, starting on their own schedule.`),
   ]);
 
   // ------------------------------------------------------------------
@@ -547,7 +567,9 @@ Use \`Add receipt photo or PDF\` in the dialog to attach the slip later (photos 
 The tiles show what you spent this month, the VAT you can claim, what you owe people and how many recent expenses have no receipt. Filter by month, project and category, or search. \`Excel\` downloads the month you are looking at for your bookkeeper.`),
     art('reimburse', 'Paying people back', '2026-12-09', `
 The \`To pay back\` tab groups everything crew paid from their own pocket by person, with the total. When you've paid someone, click \`Paid back R …\` on their card and those expenses are marked as paid back.`),
-    art('profit', 'Profit per project', '2026-12-09', `
+    art('profit', 'Profit per project', '2026-12-10', `
+Profit per project comes with Studio (and the trial). On Solo the tab explains it and offers \`See plans\`.
+
 The \`Profit per project\` tab shows, for every project and planner job:
 - **Budget**: the project budget's grand total (with contingency).
 - **Quoted**: sent or accepted quotes (excl. VAT).
@@ -570,8 +592,8 @@ Click a row to see the costs split up and how much has been received. **Company 
 ⋯ → \`Save as my template\` saves the current text as a reusable template (names, fees and dates become fill-in fields again).
 
 > The templates are a plain-language starting point, not legal advice. Have a lawyer check the versions you use, especially for big jobs, minors or anything unusual.`),
-    art('sign', 'Send for signing (on a phone)', '2026-12-09', `
-Pro / trial. Your company details must be filled in first.
+    art('sign', 'Send for signing (on a phone)', '2026-12-10', `
+Solo (5 signing requests a month), Studio (no limit) or the trial (5 a month). Your company details must be filled in first. When Solo's 5 are used up, Draaiboek offers Studio.
 
 1. Click \`✍ Send for signing\`. If the person has an email address and email sending is switched on, the link is emailed; otherwise use \`Copy link\`, \`WhatsApp\` or \`Email\`.
 2. They open the link on any phone or computer, read the document (they must scroll to the end), tick "I agree" and the POPIA consent, type their name and sign with a finger or mouse. No account or app needed.
@@ -611,7 +633,9 @@ Click \`✎ Edit\` on Company details: registered name, trading name, registrati
 These appear on quotes, invoices and contracts. Banking details only appear on invoices.
 
 > The **Team logins** card on this page is where you add your producer, coordinator or bookkeeper (see "Team logins").`),
-    art('documents', 'Company documents and expiry warnings', '2026-12-09', `
+    art('documents', 'Company documents and expiry warnings', '2026-12-10', `
+Company documents come with Studio (and the trial). Company details and your logo work on every paid plan.
+
 Keep the documents clients ask for in one place: tax compliance status (SARS), B-BBEE certificate or affidavit, COIDA letter of good standing, Central Supplier Database (CSD) report, CIPC registration, VAT and UIF registration, public liability and equipment insurance, bank confirmation letter, or anything else.
 
 1. Click a chip under "Usually asked for" (or \`+ Add document\`).
@@ -623,7 +647,7 @@ Documents are sorted with expired ones first. Anything expiring within 30 days i
 
   // ------------------------------------------------------------------
   sec('team', '👥', 'Team logins', [
-    art('add', 'Add your team', '2026-12-09', `
+    art('add', 'Add your team', '2026-12-10', `
 Let the people who work for you use your company's Draaiboek with **their own login**, so nobody shares your password.
 
 1. Open **Company** in the Business menu.
@@ -632,9 +656,11 @@ Let the people who work for you use your company's Draaiboek with **their own lo
 4. Click \`Add to team\`. If email sending is switched on they get an email; otherwise tell them yourself.
 5. They sign in (or create a free account) **with that same email address**. Until they do, the list says "hasn't signed up yet".
 
+The card shows how many logins you use (for example "2 of 3 logins used"). Click \`Add more logins\` to add logins to your Studio plan.
+
 To change someone's role, pick a new one in the drop-down next to their name. To take away their access, click ✕ and \`Remove\`: it works straight away.
 
-> Team logins are part of Draaiboek Pro (and the 14-day trial). If your Pro ends, your team can't open your workspace until you renew; nothing is deleted. A team can have up to 25 people.`),
+> Team logins come with Studio (3 included; add more logins on the plans screen) and the 14-day trial (3). If your plan ends or has fewer logins than people, those added first keep working and the rest wait until you renew or add logins; nothing is deleted. A team can have up to 25 people.`),
     art('roles', 'What each role can do', '2026-12-09', `
 Click \`What can each role do?\` on the Team logins card for the full table. In short:
 
@@ -679,10 +705,10 @@ Tick \`Desktop alerts\` at the top of the bell's list to get a pop-up on your co
   ]);
 
   sec('admin', '⚙', 'Admin (owner only)', [
-    art('accounts', 'Accounts and plans', '2026-12-09', `
+    art('accounts', 'Accounts and plans', '2026-12-10', `
 Only the owner (OWNER_EMAIL) and admins (ADMIN_EMAILS) see Admin; everyone else gets "not found".
 
-The **Accounts** tab shows numbers at a glance (users, paying, gifted, trials, sign-ups, active users, projects, planners, requests), a setup checklist (owner set, payments, email sending, file storage) and every account. Search accounts and, per account: give Pro as a gift, remove Pro, extend a trial or end a trial. People who pay through PayFast can't be downgraded here.`),
+The **Accounts** tab shows numbers at a glance (users, paying, gifted, trials, sign-ups, active users, projects, planners, requests), a setup checklist (owner set, payments, email sending, file storage) and every account. Search accounts and, per account: \`Give a plan\` (choose Solo, Studio or Broadcaster, plus extra team logins) as a gift, \`Change gift\`, \`Remove plan\`, extend a trial or end a trial. People who pay through PayFast can't be changed here; they change or cancel their own plan.`),
     art('test-site', 'The test site', '2026-12-09', `
 The test site (draaiboek-dev) has its own database and files and a striped "TEST SITE" banner. New features appear there first. Try them with your own account, then merge the pull request on GitHub; Cloudflare puts it on the live site automatically.`),
     art('help', 'This help guide', '2026-12-09', `
@@ -691,7 +717,7 @@ The **Help guide** tab collects how to use every part of Draaiboek. It is update
 
   // ------------------------------------------------------------------
   sec('trouble', '🛟', 'Troubleshooting', [
-    art('faq', 'Common questions', '2026-12-09', `
+    art('faq', 'Common questions', '2026-12-10', `
 ## "Unsaved changes" doesn't go away
 You may be offline. Keep the page open; it saves as soon as the connection is back.
 
@@ -708,12 +734,16 @@ Some keys are taken by the browser or your system (especially Ctrl+1…7 on some
 Email sending must be switched on by the site owner (see the setup checklist in Admin). Until then use "Open in my email app", "Copy link" or WhatsApp.
 
 ## Links (signing, confirm, calendar) stopped working
-A link stops working when a new one is made, when it is cancelled, or (for sharing and calendars) when the owner's Pro or trial ends.`),
+A link stops working when a new one is made, when it is cancelled, or (for sharing and calendars) when the owner's paid plan or trial ends.`),
   ]);
 
   // ------------------------------------------------------------------
   sec('new', '✨', "What's new", [
-    art('log', 'Changes, newest first', '2026-12-09', `
+    art('log', 'Changes, newest first', '2026-12-10', `
+## 10 December 2026
+- New plans: Free, Solo, Studio (3 team logins, add more) and Broadcaster, monthly or yearly (2 months free), with prices in rand or dollars. Tools your plan doesn't include show a 🔒 and open look only.
+- Admin can give any plan, with extra team logins, as a gift.
+
 ## 9 December 2026
 - Team logins: add a producer, coordinator or bookkeeper with their own login; they switch into your company's workspace and only see what their role allows.
 - Activity bell: crew confirmations, contracts opened and signed, comments and your team's changes, with an unread count and optional desktop alerts.

@@ -21,7 +21,10 @@
   };
   const ROUTE_DOC = { '#/planner': 'planner', '#/gear': 'planner', '#/locations': 'locations', '#/pipeline': 'pipeline', '#/invoices': 'books', '#/money': 'expenses', '#/contracts': 'contracts', '#/people': 'people', '#/company': 'company' };
   const access = (kind) => (!user || !user.ws ? 'w' : (ROLE_DOCS[user.ws.role] || {})[kind] || '');
-  const routeAccess = (hash) => (ROUTE_DOC[hash] ? access(ROUTE_DOC[hash]) : hash === '#/admin' && user && user.ws ? '' : 'w');
+  const roleAccess = (hash) => (ROUTE_DOC[hash] ? access(ROUTE_DOC[hash]) : hash === '#/admin' && user && user.ws ? '' : 'w');
+  // Role first (hidden / look / change), then the plan: a tool the plan doesn't include opens look only
+  const routeAccess = (hash) => { const a = roleAccess(hash); return a === 'w' && ROUTE_DOC[hash] && !planHas(ROUTE_DOC[hash]) ? 'r' : a; };
+  const planLockedRoute = (hash) => !!ROUTE_DOC[hash] && roleAccess(hash) !== '' && !planHas(ROUTE_DOC[hash]);
   let user = null;
   let currentProject = null;
   let current = null; // mounted module (has destroy/relabel)
@@ -88,8 +91,9 @@
       if (user.admin) { const ad = h('a', 'menu-link', '⚙ ' + t('ad_title')); ad.href = '#/admin'; m.appendChild(ad); }
       if (!user.local) {
         const pl = h('button', 'menu-plan');
-        pl.append(h('span', '', t('plan') + ': '), h('b', user.plan === 'free' ? '' : 'pro', user.plan === 'pro' ? t('plan_pro') : user.plan === 'trial' ? `${t('plan_trial_name')} · ${t('plan_trial_days', { n: user.trial_days_left })}` : t('plan_free')));
-        if (user.plan !== 'pro') pl.append(h('span', 'up', ' · ' + t('upgrade')));
+        pl.append(h('span', '', t('plan') + ': '), h('b', user.plan === 'free' ? '' : 'pro', user.plan === 'trial' ? `${t('plan_trial_name')} · ${t('plan_trial_days', { n: user.trial_days_left })}` : planLabel(user.plan) + (user.plan === 'studio' && user.seats ? ` (+${user.seats})` : '')));
+        if (user.plan !== 'studio' && user.plan !== 'broadcaster') pl.append(h('span', 'up', ' · ' + t('upgrade')));
+        else pl.append(h('span', 'up', ' · ' + t('pn_see')));
         pl.onclick = () => plansDialog();
         m.appendChild(pl);
       }
@@ -147,56 +151,112 @@
   }
 
   // ---------- Plans (Free / Pro through PayFast) ----------
-  function plansDialog(reason) {
+  // ---------- Plans: Free, Solo, Studio (+ extra team logins), Broadcaster. Prices come from the server (/api/me prices). ----------
+  // Currency: rand for South Africa, dollars elsewhere (switchable). PayFast always charges rand; dollar buyers pay the fixed rand amount.
+  function currency() {
+    try { const c = localStorage.getItem('draaiboek_cur'); if (c === 'zar' || c === 'usd') return c; } catch (e) { /* storage off */ }
+    let tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { /* old browser */ }
+    return I18N.lang === 'af' || /Johannesburg|Maseru|Mbabane|Windhoek|Gaborone/.test(tz) || /-ZA$/i.test(navigator.language || '') ? 'zar' : 'usd';
+  }
+  const fmtMoney = (n, cur) => (cur === 'usd' ? '$' + n : 'R' + Number(n).toLocaleString('en-ZA').replace(/,/g, ' '));
+  const PLAN_ORDER = ['free', 'solo', 'studio', 'broadcaster'];
+  function planLabel(p) { return t('pn_name_' + (p === 'pro' ? 'studio' : p)); }
+  function plansDialog(reason, focus) {
+    const P = user.prices || {};
+    if (!P.solo) { const c0 = dialog(t('plan_title'), h('p', 'muted', t('plan_soon')), t('back'), () => {}); return c0; }
+    const st = { cur: currency(), period: 'monthly', seats: Math.max(0, user.seats || 0) };
     const box = h('div', 'plans');
     if (reason) box.appendChild(h('p', 'note', reason));
     if (user.plan === 'trial') box.appendChild(h('p', 'note trial-note', t('plan_trial_left', { n: user.trial_days_left })));
-    const pro = user.plan === 'pro';
-    const card = (name, list, current, extra) => {
-      const c = h('div', 'plan-card' + (current ? ' current' : ''));
-      c.appendChild(h('h3', '', name));
-      if (current) c.appendChild(h('span', 'plan-tag', t('plan_current')));
-      const ul = h('ul'); list.split('|').forEach((x) => ul.appendChild(h('li', '', x))); c.appendChild(ul);
-      if (extra) c.appendChild(extra);
+    const bar = h('div', 'plan-bar');
+    const seg = (opts, get, set) => { const g = h('div', 'seg'); opts.forEach(([v, label]) => { const b = h('button', get() === v ? 'on' : '', label); b.type = 'button'; b.onclick = () => { set(v); draw(); }; g.appendChild(b); }); return g; };
+    const grid = h('div', 'plan-grid4');
+    const foot = h('div', 'plan-foot');
+    box.append(bar, grid, foot);
+    const current = user.plan; // free | trial | solo | studio | broadcaster
+    const priceOf = (plan, seats = 0) => { const x = P[plan]; if (!x) return null; return x[st.cur][st.period] + (plan === 'studio' ? seats * P.seat[st.cur][st.period] : 0); };
+    const randFor = (plan, seats = 0) => { const side = st.cur === 'usd' ? 'usdZar' : 'zar'; return P[plan][side][st.period] + (plan === 'studio' ? seats * P.seat[side][st.period] : 0); };
+    async function buy(plan, btn) {
+      btn.disabled = true;
+      try {
+        const r = await Store.checkout({ plan, period: st.period, cur: st.cur, seats: plan === 'studio' ? st.seats : 0 });
+        // Send the browser to PayFast with the signed form the server prepared
+        const f = h('form'); f.method = 'POST'; f.action = r.action;
+        Object.entries(r.fields).forEach(([n, v]) => { const i = h('input'); i.type = 'hidden'; i.name = n; i.value = v; f.appendChild(i); });
+        document.body.appendChild(f); f.submit();
+      } catch (e) { Production.toast(errText(e)); btn.disabled = false; }
+    }
+    function card(plan) {
+      const isCur = current === plan || (current === 'trial' && plan === 'studio');
+      const c = h('div', 'plan-card' + (isCur ? ' current' : '') + (plan === 'studio' ? ' best' : '') + (focus === plan ? ' focus' : ''));
+      c.appendChild(h('h3', '', planLabel(plan)));
+      if (isCur) c.appendChild(h('span', 'plan-tag', current === 'trial' ? t('plan_trial_name') : t('plan_current')));
+      else if (plan === 'studio') c.appendChild(h('span', 'plan-tag alt', t('pn_popular')));
+      c.appendChild(h('p', 'muted small plan-for', t('pn_for_' + plan)));
+      const price = h('div', 'plan-price');
+      if (plan === 'free') price.append(h('b', '', fmtMoney(0, st.cur)));
+      else if (plan === 'broadcaster') price.append(h('b', 'small-b', t('pn_quote')));
+      else { const n = priceOf(plan, st.seats); price.append(h('b', '', fmtMoney(n, st.cur)), h('span', 'muted', ' / ' + t(st.period === 'monthly' ? 'pn_month' : 'pn_year'))); }
+      c.appendChild(price);
+      if (plan === 'studio') { // extra team logins
+        const sr = h('div', 'plan-seats');
+        const minus = h('button', 'icon', '−'), plus = h('button', 'icon', '+'); minus.type = plus.type = 'button';
+        const lab = h('span', '', t('pn_logins', { n: 3 + st.seats }));
+        minus.onclick = () => { st.seats = Math.max(0, st.seats - 1); draw(); };
+        plus.onclick = () => { st.seats = Math.min(user.max_seats || 22, st.seats + 1); draw(); };
+        sr.append(minus, lab, plus);
+        c.append(sr, h('small', 'muted', t('pn_seat_price', { p: fmtMoney(P.seat[st.cur][st.period], st.cur), per: t(st.period === 'monthly' ? 'pn_month' : 'pn_year') })));
+      }
+      const ul = h('ul'); t('pn_list_' + plan).split('|').forEach((x) => ul.appendChild(h('li', '', x))); c.appendChild(ul);
+      const act = h('div', 'plan-buy');
+      if (plan === 'broadcaster') {
+        const a = h('a', 'btn ghost', t('pn_talk')); a.href = `mailto:${user.contact || ''}?subject=${encodeURIComponent('Draaiboek Broadcaster')}`; act.appendChild(a);
+      } else if (plan === 'free') {
+        if (user.paid && user.plan_period !== 'gift') {
+          const cn = h('button', 'btn ghost small danger-text', t('plan_cancel'));
+          cn.onclick = () => dialog(t('plan_cancel'), h('p', '', t('plan_cancel_confirm')), t('plan_cancel'), async () => { await Store.cancelPlan(); user = await Store.start(); Production.toast(t('plan_cancelled')); route(); }, true);
+          act.appendChild(cn);
+        }
+      } else if (user.plan === 'broadcaster' && !user.paid) {
+        // owner account: nothing to buy
+      } else if (user.paid && user.plan_period === 'gift') {
+        if (isCur) act.appendChild(h('small', 'muted', t('plan_gift')));
+      } else {
+        const same = user.paid && user.plan === plan && (plan !== 'studio' || st.seats === (user.seats || 0)) && String(user.plan_period || '').includes('_' + st.period + '_');
+        if (same) act.appendChild(h('small', 'muted', t('plan_current')));
+        else {
+          const label = user.paid && PLAN_ORDER.indexOf(plan) < PLAN_ORDER.indexOf(user.plan) ? 'pn_switch' : user.paid && plan === user.plan ? 'pn_update' : 'pn_choose';
+          const b = h('button', 'btn' + (plan === 'studio' ? '' : ' ghost'), t(label, { p: planLabel(plan) }));
+          b.disabled = !user.payments; b.onclick = () => buy(plan, b);
+          act.appendChild(b);
+          if (st.cur === 'usd') act.appendChild(h('small', 'muted', t('pn_charged_rand', { r: fmtMoney(randFor(plan, st.seats), 'zar') })));
+        }
+      }
+      c.appendChild(act);
       return c;
-    };
-    const buy = h('div', 'plan-buy');
-    const prices = user.prices || {};
-    if (!pro) {
-      [['monthly', 'plan_monthly'], ['annual', 'plan_annual']].forEach(([k, label]) => {
-        const pr = prices[k]; if (!pr) return;
-        const b = h('button', 'btn' + (k === 'annual' ? ' ghost' : ''), t(label, { a: Math.round(Number(pr.amount)) }));
-        if (pr.trial_days) b.title = t('plan_trial', { n: pr.trial_days });
-        b.disabled = !user.payments;
-        b.onclick = async () => {
-          b.disabled = true;
-          try {
-            const r = await Store.checkout(k);
-            // Send the browser to PayFast with the signed form the server prepared
-            const f = h('form'); f.method = 'POST'; f.action = r.action;
-            Object.entries(r.fields).forEach(([n, v]) => { const i = h('input'); i.type = 'hidden'; i.name = n; i.value = v; f.appendChild(i); });
-            document.body.appendChild(f); f.submit();
-          } catch (e) { Production.toast(errText(e)); b.disabled = false; }
-        };
-        buy.appendChild(b);
-        if (pr.trial_days) buy.appendChild(h('small', 'muted', t('plan_trial', { n: pr.trial_days })));
-      });
-      buy.appendChild(h('small', 'muted', user.payments ? t('plan_pay_with') : t('plan_soon')));
-    } else if (user.paid && user.plan_period === 'gift') buy.appendChild(h('small', 'muted', t('plan_gift')));
-    else if (user.paid) {
-      const c = h('button', 'btn ghost small danger-text', t('plan_cancel'));
-      c.onclick = () => dialog(t('plan_cancel'), h('p', '', t('plan_cancel_confirm')), t('plan_cancel'), async () => { await Store.cancelPlan(); user = await Store.start(); Production.toast(t('plan_cancelled')); route(); }, true);
-      buy.appendChild(c);
-    } else buy.appendChild(h('small', 'muted', t('plan_owner')));
-    const grid = h('div', 'plan-grid');
-    grid.append(card(t('plan_free'), t('plan_free_list'), user.plan === 'free'), card(user.plan === 'trial' ? `${t('plan_pro')} (${t('plan_trial_name')})` : t('plan_pro'), t('plan_pro_list'), pro || user.plan === 'trial', buy));
-    box.appendChild(grid);
-    if (user.plan !== 'pro') box.appendChild(h('p', 'muted small', t('plan_trial_info')));
+    }
+    function draw() {
+      bar.innerHTML = ''; grid.innerHTML = ''; foot.innerHTML = '';
+      bar.append(seg([['monthly', t('pn_monthly')], ['annual', t('pn_yearly')]], () => st.period, (v) => { st.period = v; }),
+        seg([['zar', 'R · ZAR'], ['usd', '$ · USD']], () => st.cur, (v) => { st.cur = v; try { localStorage.setItem('draaiboek_cur', v); } catch (e) { /* storage off */ } }));
+      if (st.period === 'annual') bar.appendChild(h('span', 'plan-save', t('pn_two_free')));
+      PLAN_ORDER.forEach((p) => grid.appendChild(card(p)));
+      foot.append(h('small', 'muted', user.payments ? t('plan_pay_with') : t('plan_soon')));
+      if (user.plan === 'free' || user.plan === 'trial') foot.append(h('small', 'muted', t('plan_trial_info')));
+      foot.append(h('small', 'muted', t('pn_guests_free')));
+    }
+    draw();
     const close = dialog(t('plan_title'), box, t('back'), () => {});
-    close.el.classList.add('wide');
+    close.el.classList.add('wide', 'plans-modal');
     close.el.querySelector('.modal-actions .btn.ghost').hidden = true;
     return close;
   }
+  // What the current plan includes (the owner's plan inside a company workspace). Local/demo mode: everything.
+  const features = () => (user && user.ws ? user.ws.features : user && user.features) || { plan: 'studio', docs: ['prefs', 'ptemplates', 'planner', 'books', 'people', 'company', 'contracts', 'locations', 'expenses', 'pipeline'], studio: true };
+  const planHas = (kind) => !!(user && user.local) || features().docs.includes(kind);
+  const hasStudio = () => !!(user && user.local) || !!features().studio;
+  // Which plan unlocks a tool: pipeline needs Studio, the other business tools Solo
+  const unlockPlan = (kind) => (kind === 'pipeline' ? 'studio' : 'solo');
 
   // ---------- Share a project with the team ----------
   function shareDialog(project) {
@@ -391,6 +451,7 @@
       const tx = h('span', 'ri-text', label || t(key)); if (!label) tx.dataset.i18n = key;
       a.append(h('span', 'ri-icon', icon), tx);
       if (soon) a.classList.add('soon-item'); // the group heading already says "coming soon"
+      if (planLockedRoute(href)) { a.classList.add('locked'); a.appendChild(h('span', 'ri-lock', '🔒')); a.title += ' · ' + t('pn_needs', { p: planLabel(unlockPlan(ROUTE_DOC[href])) }); }
       return a;
     };
     HOME_TABS.forEach((g) => {
@@ -748,6 +809,15 @@
     if (routeAccess(hash) !== 'r') return () => {};
     App.readOnly = true;
     const ws = pane.closest('.ws'); if (ws) ws.classList.add('ro');
+    if (planLockedRoute(hash)) { // the plan, not the role: offer the plan that unlocks it
+      const need = unlockPlan(ROUTE_DOC[hash]);
+      return () => {
+        const b = h('div', 'ro-banner plan-lock');
+        b.append(h('span', '', '🔒 ' + (user.ws ? t('pn_ws_locked', { p: planLabel(need) }) : t('pn_locked', { p: planLabel(need) }))));
+        if (!user.ws) { const up = h('button', 'btn small', t('pn_see_plans')); up.type = 'button'; up.onclick = () => plansDialog('', need); b.appendChild(up); }
+        pane.prepend(b);
+      };
+    }
     return () => pane.prepend(h('div', 'ro-banner', t('tm_look_only', { r: t('tr_' + user.ws.role) })));
   }
   function planner(sharedOwner) {
@@ -841,7 +911,7 @@
   }
 
   window.addEventListener('hashchange', () => route());
-  window.App = { dialog, readOnly: false, plansDialog: (r) => plansDialog(r), get user() { return user; }, access };
+  window.App = { dialog, readOnly: false, plansDialog: (r, f) => plansDialog(r, f), get user() { return user; }, access, hasStudio: () => hasStudio(), planLabel: (p) => planLabel(p) };
 
   (async () => {
     view.innerHTML = `<div class="boot"><img src="favicon.svg" width="48" height="48" alt=""><p>${t('loading')}</p></div>`;

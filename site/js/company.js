@@ -53,7 +53,7 @@
     const cols = h('div', 'co-cols');
     root.append(head, stats, cols);
     cols.appendChild(h('p', 'muted', t('loading')));
-    const labels = () => { h1.textContent = t('co_title'); sub.textContent = t('co_sub'); add.textContent = '+ ' + t('co_add_doc'); };
+    const labels = () => { h1.textContent = t('co_title'); sub.textContent = t('co_sub'); add.textContent = '+ ' + t('co_add_doc'); add.hidden = !App.hasStudio(); };
     labels();
     const saver = Production.docSaver(null, 'company', status, () => draw());
     const C = () => saver.data;
@@ -93,6 +93,11 @@
     function drawDocs(box) {
       const card = h('section', 'ov-card co-docs');
       const hd = h('div', 'ov-card-head'); hd.appendChild(h('h2', '', t('co_docs'))); card.appendChild(hd);
+      if (!App.hasStudio()) { // company documents come with Studio
+        card.appendChild(h('p', 'muted small', t('co_docs_upsell')));
+        if (!(App.user && App.user.ws)) { const b = h('button', 'btn small', t('pn_see_plans')); b.type = 'button'; b.onclick = () => App.plansDialog('', 'studio'); card.appendChild(b); }
+        box.appendChild(card); return;
+      }
       const order = { expired: 0, soon: 1, valid: 2, noexp: 3 };
       const list = docs().slice().sort((a, b) => order[statusOf(a, today)] - order[statusOf(b, today)] || (a.expires || '9').localeCompare(b.expires || '9'));
       if (!list.length) card.appendChild(h('p', 'muted small', t('co_docs_none')));
@@ -142,14 +147,21 @@
       card.appendChild(h('p', 'muted small', t('tm_sub')));
       box.appendChild(card);
       if (!team) { card.appendChild(h('p', 'muted', t('loading'))); return; }
+      const toPlans = (e) => { if (e) e.preventDefault(); App.plansDialog('', 'studio'); };
       if (!team.allowed) {
-        const n = h('p', 'note'); n.append(t('tm_need_pro') + ' ');
-        const up = h('a', '', t('upgrade')); up.href = '#'; up.onclick = (e) => { e.preventDefault(); App.plansDialog(); }; n.appendChild(up);
+        const n = h('p', 'note'); n.append(t('tm_need_studio') + ' ');
+        const up = h('a', '', t('pn_see_plans')); up.href = '#'; up.onclick = toPlans; n.appendChild(up);
+        card.appendChild(n);
+      } else {
+        const used = Math.min((team.members || []).length, team.max);
+        const n = h('p', 'muted small tm-usage'); n.append(t('tm_usage', { n: used, max: team.max }) + ' ');
+        if (team.plan === 'studio' || team.plan === 'trial') { const up = h('a', '', t('tm_more_logins')); up.href = '#'; up.onclick = toPlans; n.appendChild(up); }
         card.appendChild(n);
       }
       (team.members || []).forEach((m) => {
         const row = h('div', 'tm-row');
-        const who = h('span', 'tm-who'); who.append(h('b', '', m.name || m.email), h('small', '', (m.name ? m.email + ' · ' : '') + t(m.joined ? 'tm_joined' : 'tm_invited')));
+        const who = h('span', 'tm-who'); who.append(h('b', '', m.name || m.email), h('small', '', (m.name ? m.email + ' · ' : '') + t(m.waiting ? 'tm_waiting' : m.joined ? 'tm_joined' : 'tm_invited')));
+        if (m.waiting) row.classList.add('waiting');
         const sel = h('select', 'tm-role'); ROLES.forEach((r) => { const o = h('option', '', t('tr_' + r)); o.value = r; sel.appendChild(o); }); sel.value = m.role;
         sel.disabled = !team.allowed;
         sel.onchange = async () => { try { await Store.addTeamMember(m.email, sel.value, ''); Production.toast(t('tm_role_set', { n: m.name || m.email, r: t('tr_' + sel.value) })); loadTeam(); } catch (e) { Production.toast(Production.errText(e)); } };
@@ -159,7 +171,7 @@
       });
       if (!(team.members || []).length && team.allowed) card.appendChild(h('p', 'muted small', t('tm_none')));
       if (team.allowed) {
-        const b = h('button', 'btn small', '+ ' + t('tm_add')); b.type = 'button'; b.onclick = addMember;
+        const b = h('button', 'btn small', '+ ' + t('tm_add')); b.type = 'button'; b.onclick = (team.members || []).length >= team.max ? () => App.plansDialog(t('tm_full', { n: team.max }), 'studio') : addMember;
         const roles = h('button', 'btn ghost small', t('tm_what_roles')); roles.type = 'button'; roles.onclick = rolesDialog;
         const row = h('div', 'rq-actions'); row.append(b, roles); card.appendChild(row);
       }

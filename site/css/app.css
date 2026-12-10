@@ -1568,3 +1568,30 @@ table.bk-lines { width: 100%; border-collapse: collapse; font-size: 13px; }
 .tm-role { padding: 5px 8px; font: inherit; font-size: 13px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; color: var(--text); }
 .tm-roles td.tm-w { color: var(--ok); } .tm-roles td.tm-r { color: var(--accent2); } .tm-roles td.tm-no { color: var(--muted); }
 .ws.home.ro .dash-actions .btn:not(.ghost) { display: none; }
+
+/* ---------- Plans: Free / Solo / Studio / Broadcaster ---------- */
+.modal.plans-modal { max-width: 1120px; width: calc(100vw - 32px); }
+.plan-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.plan-save { font-size: 12px; font-weight: 600; color: var(--ok); background: rgba(16, 185, 129, .12); border-radius: 999px; padding: 3px 10px; }
+.plan-grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.plan-grid4 .plan-card { padding: 16px 14px; }
+.plan-card.best { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.plan-card.focus { box-shadow: 0 0 0 3px rgba(99, 102, 241, .45); }
+.plan-tag.alt { background: var(--accent2); }
+.plan-for { margin: 0; min-height: 34px; }
+.plan-price { display: flex; align-items: baseline; gap: 2px; margin: 4px 0; }
+.plan-price b { font-size: 28px; font-weight: 800; letter-spacing: -.02em; }
+.plan-price b.small-b { font-size: 20px; }
+.plan-seats { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.plan-seats .icon { width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 8px; }
+.plan-grid4 .plan-card ul { font-size: 12.5px; line-height: 1.6; flex: 1; }
+.plan-buy small { font-size: 11.5px; line-height: 1.4; }
+.plan-foot { display: flex; flex-direction: column; gap: 4px; margin-top: 12px; }
+@media (max-width: 980px) { .plan-grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .plan-grid4 { grid-template-columns: 1fr; } }
+.rail-item.locked .ri-text { opacity: .7; }
+.ri-lock { margin-left: auto; font-size: 11px; opacity: .8; }
+.ws.rail-min .ri-lock { display: none; }
+.ro-banner.plan-lock { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.tm-row.waiting .tm-who b { opacity: .55; }
+.tm-row.waiting .tm-who small { color: var(--warn); }

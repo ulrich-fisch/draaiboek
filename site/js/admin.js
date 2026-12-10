@@ -58,7 +58,7 @@
 
     function planLabel(u) {
       if (u.owner) return t('plan_owner');
-      if (u.plan === 'pro') return u.plan_period === 'gift' ? t('ad_plan_gift') : t('ad_plan_paid');
+      if (u.plan && u.plan !== 'free') return t(u.plan_period === 'gift' ? 'ad_plan_gift' : 'ad_plan_paid', { p: App.planLabel(u.plan) + (u.seats ? ` +${u.seats}` : '') });
       if (u.trial_ends && u.trial_ends > Date.now()) return t('ad_plan_trial', { n: Math.ceil((u.trial_ends - Date.now()) / DAY) });
       return t('ad_plan_free');
     }
@@ -75,7 +75,21 @@
         setTimeout(() => n.select(), 50);
         return;
       }
-      App.dialog(u.email, h('p', '', t(confirmKey, { e: u.email })), t(action === 'grant_pro' ? 'ad_grant' : action === 'remove_pro' ? 'ad_remove' : 'ad_end_trial'), () => run(), action !== 'grant_pro');
+      if (action === 'grant') { // give a plan as a gift: which plan, and extra team logins for Studio / Broadcaster
+        const f = h('div', 'form'); f.appendChild(h('p', '', t('ad_confirm_grant', { e: u.email })));
+        const sel = h('select'); ['solo', 'studio', 'broadcaster'].forEach((p) => { const o = h('option', '', App.planLabel(p)); o.value = p; sel.appendChild(o); }); sel.value = u.plan && u.plan !== 'free' ? u.plan : 'studio';
+        const seats = h('input'); seats.type = 'number'; seats.min = 0; seats.max = 22; seats.value = u.seats || 0;
+        const l1 = h('label'); l1.append(h('span', '', t('plan')), sel);
+        const l2 = h('label'); l2.append(h('span', '', t('ad_extra_logins')), seats);
+        const sync = () => { l2.hidden = sel.value === 'solo'; }; sel.onchange = sync; sync();
+        f.append(l1, l2);
+        App.dialog(t('ad_grant') + ' · ' + u.email, f, t('ad_grant'), async () => {
+          try { await Store.adminAction(u.id, 'grant', null, { plan: sel.value, seats: Number(seats.value) || 0 }); Production.toast(t('ad_done')); loadUsers(); loadOverview(); }
+          catch (e) { Production.toast(Production.errText(e)); throw e; }
+        });
+        return;
+      }
+      App.dialog(u.email, h('p', '', t(confirmKey, { e: u.email })), t(action === 'remove_pro' ? 'ad_remove' : 'ad_end_trial'), () => run(), true);
     }
 
     async function loadUsers() {
@@ -94,13 +108,17 @@
         if (u.email === me) nm.appendChild(h('span', 'adm-tag', t('ad_you')));
         else if (u.admin) nm.appendChild(h('span', 'adm-tag', t('ad_admin')));
         who.append(nm, h('div', 'muted small', u.email));
-        const plan = h('td'); plan.appendChild(h('span', 'adm-plan ' + (u.plan === 'pro' || u.owner ? 'pro' : u.trial_ends > Date.now() ? 'trial' : 'free'), planLabel(u)));
+        const paid = u.plan && u.plan !== 'free';
+        const plan = h('td'); plan.appendChild(h('span', 'adm-plan ' + (paid || u.owner ? 'pro' : u.trial_ends > Date.now() ? 'trial' : 'free'), planLabel(u)));
         const actTd = h('td'); const acts = h('div', 'adm-acts'); actTd.appendChild(acts);
         const btn = (label, fn, cls) => { const b = h('button', 'btn ghost small' + (cls ? ' ' + cls : ''), label); b.onclick = fn; acts.appendChild(b); };
-        if (u.owner) { /* the owner is always Pro */ }
-        else if (u.plan !== 'pro') btn(t('ad_grant'), () => act(u, 'grant_pro', 'ad_confirm_grant'));
-        else if (u.plan_period === 'gift' || !u.subscribed) btn(t('ad_remove'), () => act(u, 'remove_pro', 'ad_confirm_remove'), 'danger-text');
-        if (u.plan !== 'pro' && !u.owner) {
+        if (u.owner) { /* the owner always has everything */ }
+        else if (!paid) btn(t('ad_grant'), () => act(u, 'grant'));
+        else if (u.plan_period === 'gift' || !u.subscribed) {
+          btn(t('ad_change_gift'), () => act(u, 'grant'));
+          btn(t('ad_remove'), () => act(u, 'remove_pro', 'ad_confirm_remove'), 'danger-text');
+        }
+        if (!paid && !u.owner) {
           btn(t('ad_extend'), () => act(u, 'extend_trial'));
           if (u.trial_ends > Date.now()) btn(t('ad_end_trial'), () => act(u, 'end_trial', 'ad_confirm_end'), 'danger-text');
         }

@@ -144,7 +144,7 @@ const OP = (await (await call('/api/projects', {}, O)).json()).projects[0];
 t('sharing needs Pro', (await post(`/api/projects/${OP.id}/members`, { email: 'friend@x.co', role: 'editor' }, O)).status === 402);
 env.OWNER_EMAIL = 'owner@fischbowl.co.za';
 meO = await (await call('/api/me', {}, O)).json();
-t('OWNER_EMAIL is always Pro', meO.plan === 'pro' && meO.limits.projects === null);
+t('OWNER_EMAIL is always top plan', meO.plan === 'broadcaster' && meO.limits.projects === null && meO.features.studio === true);
 t('owner can now make more projects', (await post('/api/projects', { title: 'Free 4' }, O)).status === 200);
 // Personal preferences (keyboard shortcuts) per account
 r = await post('/api/me/docs/prefs', { data: { hotkeys: { undo: ['Alt+U'] } }, version: 0 }, B);
@@ -171,9 +171,10 @@ t('admin user search', au.length === 1 && au[0].email === 'z@z.co' && au[0].plan
 const Z = au[0].id;
 t('give Pro', (await post('/api/admin/users/' + Z, { action: 'grant_pro' }, O)).status === 200);
 let meZ = await (await call('/api/me', {}, A2)).json();
-t('gifted user is Pro (gift)', meZ.plan === 'pro' && meZ.plan_period === 'gift' && meZ.limits.projects === null);
-t('give Pro twice is refused', (await post('/api/admin/users/' + Z, { action: 'grant_pro' }, O)).status === 400);
-t('remove Pro', (await post('/api/admin/users/' + Z, { action: 'remove_pro' }, O)).status === 200 && (await (await call('/api/me', {}, A2)).json()).plan !== 'pro');
+t('gifted user is Studio (gift)', meZ.plan === 'studio' && meZ.plan_period === 'gift' && meZ.limits.projects === null);
+t('admin can switch a gift to Solo', (await post('/api/admin/users/' + Z, { action: 'grant', plan: 'solo' }, O)).status === 200 && (await (await call('/api/me', {}, A2)).json()).plan === 'solo');
+t('admin gift needs a real plan', (await post('/api/admin/users/' + Z, { action: 'grant', plan: 'gold' }, O)).status === 400);
+t('remove gift', (await post('/api/admin/users/' + Z, { action: 'remove_pro' }, O)).status === 200 && !(await (await call('/api/me', {}, A2)).json()).paid);
 sql.prepare("UPDATE users SET plan = 'pro', plan_period = 'monthly', pf_token = 'tok' WHERE id = ?").run(Z);
 t('cannot remove Pro from a paying subscriber', (await (await post('/api/admin/users/' + Z, { action: 'remove_pro' }, O)).json()).error === 'has_subscription');
 sql.prepare("UPDATE users SET plan = 'free', plan_period = NULL, pf_token = NULL, trial_ends = ? WHERE id = ?").run(Date.now() - 1000, Z);
@@ -232,7 +233,7 @@ await post('/api/me/docs/planner', { data: { team: [], snapshot: snap }, version
 t('removing share revokes access', (await call(`/api/planner/shared/${sh[0].owner}`, {}, FR)).status === 404);
 sql.prepare("UPDATE users SET trial_ends = ? WHERE email = 'friend@x.co'").run(Date.now() - 1000);
 r = await post('/api/me/docs/planner', { data: { team: [{ name: 'Owner', email: 'owner@fischbowl.co.za', share: true }] }, version: 0 }, FR);
-t('free user cannot share planner', r.status === 200 && (await (await call('/api/planner/shared', {}, O)).json()).planners.length === 0);
+t('free plan: planner is look only (upgrade needed)', r.status === 402 && (await (await call('/api/me/docs/planner', {}, FR)).json()).locked === true && (await (await call('/api/planner/shared', {}, O)).json()).planners.length === 0);
 
 // Contracts sent for signing (O is Pro via OWNER_EMAIL here)
 {
@@ -308,19 +309,37 @@ t('trial over: existing team keeps project access', (await call(`/api/projects/$
 // PayFast
 t('checkout unavailable without keys', (await post('/api/billing/checkout', { plan: 'monthly' }, FR)).status === 503);
 Object.assign(env, { PAYFAST_MERCHANT_ID: '10000100', PAYFAST_MERCHANT_KEY: '46f0cd694581a', PAYFAST_PASSPHRASE: 'jt7NOE43FZPn', PAYFAST_MODE: 'sandbox' });
-r = await post('/api/billing/checkout', { plan: 'monthly' }, FR); const co = await r.json();
-t('checkout returns signed PayFast form', r.status === 200 && co.action.includes('sandbox.payfast.co.za') && co.fields.signature && co.fields.recurring_amount === '99.00' && co.fields.amount === '99.00');
+r = await post('/api/billing/checkout', { plan: 'studio', period: 'monthly', cur: 'zar', seats: 2 }, FR); const co = await r.json();
+t('checkout: Studio + 2 logins in rand', r.status === 200 && co.action.includes('sandbox.payfast.co.za') && co.fields.signature && co.fields.recurring_amount === '607.00' && co.fields.amount === '607.00' && co.fields.item_name.includes('+2 logins'));
+const cu = await (await post('/api/billing/checkout', { plan: 'solo', period: 'annual', cur: 'usd' }, FR)).json();
+t('checkout: dollar price charged as fixed rand amount', cu.fields.recurring_amount === '1990.00' && cu.fields.frequency === '6');
 t('bad plan refused', (await post('/api/billing/checkout', { plan: 'gold' }, FR)).status === 400);
 const itn = (fields) => { const pairs = Object.entries(fields); const str = pairs.map(([k, v]) => `${k}=${pfEncode(v)}`).join('&'); return str + '&signature=' + md5(str + '&passphrase=' + pfEncode(env.PAYFAST_PASSPHRASE)); };
 const realF = globalThis.fetch; globalThis.fetch = async () => new Response('VALID');
 const itnCall = (bodyText) => worker.fetch(new Request('https://x.test/api/payfast-itn', { method: 'POST', body: bodyText, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }), env);
 t('forged ITN refused', (await itnCall('m_payment_id=' + co.fields.m_payment_id + '&payment_status=COMPLETE&signature=bad')).status === 400);
 t('wrong amount refused', (await itnCall(itn({ m_payment_id: co.fields.m_payment_id, payment_status: 'COMPLETE', amount_gross: '0.00', merchant_id: '10000100', token: 'tok1' }))).status === 400);
-r = await itnCall(itn({ m_payment_id: co.fields.m_payment_id, payment_status: 'COMPLETE', amount_gross: '99.00', merchant_id: '10000100', token: 'tok1' }));
-t('valid ITN activates Pro', r.status === 200 && (await (await call('/api/me', {}, FR)).json()).plan === 'pro');
-t('Pro user cannot check out again', (await post('/api/billing/checkout', { plan: 'annual' }, FR)).status === 400);
+r = await itnCall(itn({ m_payment_id: co.fields.m_payment_id, payment_status: 'COMPLETE', amount_gross: '607.00', merchant_id: '10000100', token: 'tok1' }));
+let meFR = await (await call('/api/me', {}, FR)).json();
+t('valid ITN activates Studio with 2 extra logins', r.status === 200 && meFR.plan === 'studio' && meFR.seats === 2 && meFR.features.team === 5);
+t('free plan lock lifted after paying', (await post('/api/me/docs/planner', { data: { team: [] }, version: 0 }, FR)).status === 200);
+t('same plan twice refused', (await post('/api/billing/checkout', { plan: 'studio', period: 'monthly', cur: 'zar', seats: 2 }, FR)).status === 400);
+// Switching to Solo: the new subscription replaces the old one (the old token is cancelled with PayFast)
+let cancelled = [];
+globalThis.fetch = async (u2) => { if (String(u2).includes('/subscriptions/')) cancelled.push(String(u2)); return new Response('VALID'); };
+const co2 = await (await post('/api/billing/checkout', { plan: 'solo', period: 'monthly', cur: 'zar' }, FR)).json();
+r = await itnCall(itn({ m_payment_id: co2.fields.m_payment_id, payment_status: 'COMPLETE', amount_gross: '149.00', merchant_id: '10000100', token: 'tok2' }));
+meFR = await (await call('/api/me', {}, FR)).json();
+t('plan change: now Solo, old subscription cancelled', meFR.plan === 'solo' && meFR.seats === 0 && cancelled.some((x) => x.includes('tok1')));
+r = await itnCall(itn({ m_payment_id: co.fields.m_payment_id, payment_status: 'CANCELLED', amount_gross: '0.00', merchant_id: '10000100', token: 'tok1' }));
+t('old subscription cancel notice does not downgrade', (await (await call('/api/me', {}, FR)).json()).plan === 'solo');
+t('Solo: no team logins', (await post('/api/team', { email: 'x1@x.co', role: 'producer' }, FR)).status === 402);
+t('Solo: 5 e-signatures a month', await (async () => { let last; for (let i = 0; i < 6; i++) last = await post('/api/contracts/sign', { ref: 'c' + i, title: 'Crew', body: 'Agree.', name: 'A' }, FR); return last.status === 402 && (await last.json()).error === 'sign_limit'; })());
+t('Solo: pipeline look only', (await post('/api/me/docs/pipeline', { data: { deals: [] }, version: 0 }, FR)).status === 402);
 globalThis.fetch = async () => new Response('', { status: 200 });
 t('cancel subscription', (await post('/api/billing/cancel', {}, FR)).status === 200 && (await (await call('/api/me', {}, FR)).json()).paid === false);
+// Team cap: trial = 3 logins; a fourth person waits
+
 globalThis.fetch = realF;
 ['PAYFAST_MERCHANT_ID', 'PAYFAST_MERCHANT_KEY', 'PAYFAST_PASSPHRASE', 'PAYFAST_MODE', 'OWNER_EMAIL'].forEach((k) => delete env[k]);
 t('project delete removes members + comments', (await post(`/api/projects/${OP.id}/delete`, {}, O)).status === 200 && !sql.prepare('SELECT 1 FROM members WHERE project_id = ?').get(OP.id) && !sql.prepare('SELECT 1 FROM comments WHERE project_id = ?').get(OP.id));
@@ -339,6 +358,9 @@ r = await post('/api/projects', { title: 'Studio ad' }, TO); const SP = (await r
 t('team: bad email refused', (await post('/api/team', { email: 'nope', role: 'producer' }, TO)).status === 400);
 t('team: add coordinator', (await post('/api/team', { email: 'COORD@studio.co', role: 'coordinator', name: 'Coco' }, TO)).status === 200);
 t('team: add bookkeeper', (await post('/api/team', { email: 'books@studio.co', role: 'bookkeeper' }, TO)).status === 200);
+t('team: third login fits the trial', (await post('/api/team', { email: 'third@studio.co', role: 'producer' }, TO)).status === 200);
+t('team: fourth login over the limit', (await post('/api/team', { email: 'fourth@studio.co', role: 'producer' }, TO)).status === 402);
+await post('/api/team/remove', { email: 'third@studio.co' }, TO);
 let tl = await (await call('/api/team', {}, TO)).json();
 t('team: list shows both, joined', tl.members.length === 2 && tl.members.every((m) => m.joined) && tl.allowed === true);
 let cme = await (await call('/api/me', {}, CO)).json();
