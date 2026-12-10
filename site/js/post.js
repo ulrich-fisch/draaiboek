@@ -49,6 +49,24 @@
     const changed = (redraw = true) => { saver.changed(); if (redraw) draw(); };
     const ro = () => !!(window.App && App.readOnly);
     const verName = (id) => (versions().find((v) => v.id === id) || {}).name || '';
+    // ---- Review (uploaded cuts, timed comments, client links): lives on the server, see src/review.js ----
+    const online = Store.mode === 'server' && window.Review;
+    let rv = null; // { assets, links, usage, part_size, can_edit }
+    const uploads = {}; // version id → { pct, ctrl, bar, name }
+    const base = `/api/projects/${projectId}/review`;
+    const gb = (b) => (b >= 1000 * 1024 ** 3 ? (b / 1024 ** 4).toFixed(b % 1024 ** 4 ? 1 : 0) + ' TB' : b >= 1024 ** 3 ? (b / 1024 ** 3).toFixed(b >= 10 * 1024 ** 3 ? 0 : 1) + ' GB' : Math.max(1, Math.round(b / 1024 ** 2)) + ' MB');
+    async function loadReview() {
+      if (!online) return;
+      try { rv = await Review.call('GET', base); } catch (e) { rv = null; return; }
+      // A client approved a cut on the review page: mark the version approved (once)
+      let any = false;
+      rv.assets.filter((a) => a.approved_at).forEach((a) => { const v = versions().find((x) => x.id === a.version); if (v && (v.approvedSeen || 0) < a.approved_at) { v.status = 'approved'; v.approvedBy = a.approved_by; v.approvedSeen = a.approved_at; any = true; } });
+      if (any && !ro()) changed(false);
+    }
+    const assetsOf = (vid) => (rv ? rv.assets.filter((a) => a.version === vid) : []);
+    const busy = () => Object.keys(uploads).length > 0;
+    const beforeUnload = (e) => { if (busy()) { e.preventDefault(); e.returnValue = ''; } };
+    window.addEventListener('beforeunload', beforeUnload);
 
     function drawTabs() {
       tabs.innerHTML = '';
@@ -81,10 +99,19 @@
     }
 
     // ---------- Versions ----------
+    function pickFile(cb) { const fi = h('input'); fi.type = 'file'; fi.accept = 'video/*,audio/*,.mov,.mp4,.m4v,.webm,.mp3,.wav,.m4a'; fi.onchange = () => { if (fi.files && fi.files[0]) cb(fi.files[0]); }; fi.click(); }
     function drawVersions() {
       const top = h('div', 'po-top');
-      if (!ro()) { const b = h('button', 'btn', '+ ' + t('po_add_version')); b.onclick = () => versionDialog(); top.appendChild(b); }
-      top.appendChild(h('p', 'muted small', t('po_versions_hint')));
+      if (!ro() && online && (!rv || rv.can_edit)) { const up = h('button', 'btn', '⬆ ' + t('rv_upload_cut')); up.title = t('rv_upload_hint'); up.onclick = () => pickFile((f) => startUpload(f)); top.appendChild(up); }
+      if (!ro()) { const b = h('button', 'btn ghost', '+ ' + t('po_add_version')); b.onclick = () => versionDialog(); top.appendChild(b); }
+      top.appendChild(h('p', 'muted small', t(online ? 'rv_versions_hint' : 'po_versions_hint')));
+      if (rv && rv.usage && rv.can_edit) {
+        const u = rv.usage, pct = Math.min(100, (u.used / (u.quota || 1)) * 100);
+        const m = h('div', 'rv-usage' + (pct > 90 ? ' full' : '')); m.title = t('rv_storage_hint');
+        const bar = h('span', 'rv-ubar'); const fill = h('i'); fill.style.width = pct + '%'; bar.appendChild(fill);
+        m.append(h('small', '', t('rv_storage', { u: gb(u.used), q: gb(u.quota) })), bar);
+        top.appendChild(m);
+      }
       body.appendChild(top);
       if (!versions().length) { body.appendChild(h('p', 'muted pad', t('po_versions_empty'))); return; }
       const list = h('div', 'po-vlist');
@@ -94,8 +121,29 @@
         hd.append(h('b', '', v.name), h('span', 'gr-pill ' + VPILL[v.status], t('pos_' + v.status)), h('small', 'muted', fmtDay(v.date)));
         card.appendChild(hd);
         if (v.notes) card.appendChild(h('p', 'small', v.notes));
+        // The uploaded file (latest one on this version), or an upload in progress
+        const up = uploads[v.id], files = assetsOf(v.id), asset = files[files.length - 1];
+        if (up) {
+          const pr = h('div', 'rv-upl'); const bar = h('span', 'rv-ubar'); const fill = h('i'); fill.style.width = Math.round(up.pct * 100) + '%'; bar.appendChild(fill);
+          const lab = h('small', '', t('rv_uploading', { n: up.name, p: Math.round(up.pct * 100) }));
+          const x = h('button', 'btn ghost small', t('cancel')); x.type = 'button'; x.onclick = () => up.ctrl.abort();
+          pr.append(lab, bar, x); card.appendChild(pr); up.bar = fill; up.lab = lab;
+        } else if (asset) {
+          const fr = h('div', 'rv-file');
+          const th = h('button', 'rv-thumb' + (asset.kind === 'audio' ? ' audio' : '')); th.type = 'button'; th.title = t('rv_open');
+          if (asset.thumb && asset.status === 'ready') { const im = h('img'); im.src = `${base}/assets/${asset.id}/thumb`; im.alt = ''; im.loading = 'lazy'; th.appendChild(im); } else th.appendChild(h('span', '', asset.kind === 'audio' ? '♪' : '🎬'));
+          th.appendChild(h('span', 'rv-thumb-play', '▶'));
+          if (asset.duration) th.appendChild(h('span', 'rv-thumb-dur', Review.short(asset.duration)));
+          th.onclick = () => openReview(asset.id);
+          const info = h('div', 'rv-finfo');
+          info.append(h('b', '', asset.name), h('small', 'muted', [asset.status === 'archived' ? t('rv_archived') : gb(asset.size), t('rv_comments_open', { n: asset.comments, o: asset.open }), files.length > 1 ? t('rv_files_n', { n: files.length }) : ''].filter(Boolean).join(' · ')));
+          if (asset.approved_at) info.appendChild(h('span', 'gr-pill ok', '✓ ' + t('rv_approved_by', { n: asset.approved_by })));
+          const ob = h('button', 'btn small', '▶ ' + t('rv_open')); ob.type = 'button'; ob.onclick = () => openReview(asset.id); info.appendChild(ob);
+          fr.append(th, info); card.appendChild(fr);
+        }
         const n = notes().filter((x) => x.version === v.id), open = n.filter((x) => x.status === 'open').length;
         const row = h('div', 'rq-actions');
+        if (!up && online && !ro() && (!rv || rv.can_edit)) { const ub = h('button', 'btn ghost small', '⬆ ' + t(asset ? 'rv_upload_new' : 'rv_upload_file')); ub.type = 'button'; ub.onclick = () => pickFile((f) => startUpload(f, v)); row.appendChild(ub); }
         if (v.link) { const a = h('a', 'btn ghost small', '▶ ' + t('po_watch')); a.href = v.link; a.target = '_blank'; a.rel = 'noopener'; row.appendChild(a); }
         const nb = h('button', 'btn ghost small', `💬 ${t('po_notes_n', { n: n.length, o: open })}`); nb.onclick = () => { state.tab = 'notes'; state.ver = v.id; draw(); }; row.appendChild(nb);
         if (!ro()) {
@@ -109,6 +157,188 @@
       });
       body.appendChild(list);
     }
+    // ---- Upload a cut (to an existing version, or as a new version named after the file) ----
+    async function startUpload(file, v) {
+      const created = !v;
+      if (!v) { v = { id: Production.newId(), name: file.name.replace(/\.[a-z0-9]{2,4}$/i, '').slice(0, 60) || 'v' + (versions().length + 1), date: today, link: '', notes: '', status: 'cutting' }; versions().push(v); changed(false); }
+      const up = uploads[v.id] = { pct: 0, ctrl: new AbortController(), name: file.name };
+      state.tab = 'versions'; draw();
+      try {
+        await Review.upload(projectId, file, { version: v.id, signal: up.ctrl.signal, onProgress: (p) => { up.pct = p; if (up.bar) { up.bar.style.width = Math.round(p * 100) + '%'; up.lab.textContent = t('rv_uploading', { n: up.name, p: Math.round(p * 100) }); } } });
+        delete uploads[v.id];
+        if (v.status === 'cutting') { v.status = 'sent'; changed(false); }
+        Production.toast(t('rv_uploaded', { n: file.name }));
+      } catch (e) {
+        delete uploads[v.id];
+        // A version made just for this upload, with nothing else in it, goes away again
+        if (created && !assetsOf(v.id).length && !notes().some((n) => n.version === v.id)) { D().versions = versions().filter((x) => x.id !== v.id); changed(false); }
+        if (e.code === 'aborted') Production.toast(t('rv_upload_cancelled'));
+        else if (e.code === 'cant_play') App.dialog(t('rv_cant_play_title'), h('p', '', t('rv_cant_play_upload')), t('tm_got_it'), () => {});
+        else if (e.code === 'storage_full') App.plansDialog(t('err_storage_full'));
+        else Production.toast(Production.errText(e));
+      }
+      await loadReview();
+      if (pane.isConnected) draw();
+    }
+
+    // ---- The review screen (full window) ----
+    let overlay = null;
+    async function openReview(aid) {
+      if (!rv) await loadReview();
+      const asset = rv && rv.assets.find((a) => a.id === aid);
+      if (!asset) { Production.toast(t('rv_not_found')); return; }
+      if (overlay) overlay.close();
+      const ov = h('div', 'rv-overlay'); document.body.appendChild(ov);
+      const edit = rv.can_edit && !ro();
+      const hd = h('div', 'rv-ohead');
+      const back = h('button', 'icon rv-x', '✕'); back.type = 'button'; back.title = t('rv_close') + ' (Esc)';
+      const ttl = h('div', 'rv-otitle'); ttl.append(h('b', '', verName(asset.version) || asset.name), h('small', 'muted', asset.name));
+      // Switch between files of this project
+      const sw = h('select', 'rv-switch');
+      rv.assets.forEach((a) => { const o = h('option', '', `${verName(a.version) || '—'} · ${a.name}`); o.value = a.id; sw.appendChild(o); });
+      sw.value = asset.id; sw.onchange = () => openReview(sw.value);
+      const acts = h('div', 'rv-oacts');
+      if (asset.approved_at) acts.appendChild(h('span', 'gr-pill ok', '✓ ' + t('rv_approved_by', { n: asset.approved_by })));
+      if (edit && asset.status === 'ready') { const sh = h('button', 'btn small', '🔗 ' + t('rv_share')); sh.type = 'button'; sh.onclick = () => shareDialog(asset); acts.appendChild(sh); }
+      const exWrap = h('div', 'menu-wrap'); const exB = h('button', 'btn ghost small', '⇩ ' + t('rv_export') + ' ▾'); exB.type = 'button';
+      const exM = h('div', 'menu right'); exM.hidden = true;
+      const mi = (label, fn) => { const b = h('button', '', label); b.type = 'button'; b.onclick = () => { exM.hidden = true; fn(); }; exM.appendChild(b); };
+      mi('📋 ' + t('po_copy_editor'), async () => { try { await navigator.clipboard.writeText(Review.editorText(asset, pl.comments)); Production.toast(t('po_copied')); } catch (e) { Production.toast(Production.errText(e)); } });
+      if (!ro()) mi('💬 ' + t('rv_to_notes'), () => toNotes(asset, pl.comments));
+      mi('🎞 ' + t('rv_edl'), () => edlDialog(asset, pl.comments));
+      mi('▦ ' + t('rv_csv'), () => Review.download(`${asset.name.replace(/\.[^.]+$/, '')}-comments.csv`, Review.toCSV(asset, pl.comments), 'text/csv'));
+      mi('🖨 ' + t('bk_pdf'), () => printComments(asset, pl.comments));
+      if (asset.status === 'ready') mi('⬇ ' + t('rv_download_file'), () => { const a = h('a'); a.href = `${base}/assets/${asset.id}/file?download=1`; a.download = asset.name; document.body.appendChild(a); a.click(); a.remove(); });
+      exB.onclick = (e) => { e.stopPropagation(); exM.hidden = !exM.hidden; };
+      ov.addEventListener('click', () => { exM.hidden = true; });
+      exWrap.append(exB, exM); acts.appendChild(exWrap);
+      if (edit) { const st = h('button', 'icon', '⚙'); st.type = 'button'; st.title = t('rv_settings'); st.onclick = () => settingsDialog(asset); acts.appendChild(st); }
+      hd.append(back, ttl, sw, acts);
+      const stage = h('div', 'rv-obody');
+      ov.append(hd, stage);
+      let comments = [];
+      try { comments = (await Review.call('GET', `${base}/assets/${asset.id}/comments`)).comments; } catch (e) { Production.toast(Production.errText(e)); }
+      if (asset.status === 'archived') stage.appendChild(h('p', 'note rv-arch', t('rv_archived_note')));
+      const proot = h('div'); stage.appendChild(proot);
+      const pl = Review.player(proot, {
+        asset, src: asset.status === 'ready' ? `${base}/assets/${asset.id}/file` : '', poster: asset.thumb ? `${base}/assets/${asset.id}/thumb` : '',
+        comments, canComment: true, canResolve: edit,
+        api: {
+          add: (d) => Review.call('POST', `${base}/assets/${asset.id}/comments`, d),
+          edit: (id, text) => Review.call('POST', `${base}/comments/${id}`, { text }),
+          done: (id, done) => Review.call('POST', `${base}/comments/${id}`, { done }),
+          remove: (id) => Review.call('POST', `${base}/comments/${id}/delete`, {}),
+          reload: async () => (await Review.call('GET', `${base}/assets/${asset.id}/comments`)).comments,
+        },
+      });
+      const onEsc = (e) => { if (e.key === 'Escape' && !document.querySelector('.modal-back') && !(e.target.closest && e.target.closest('textarea, input')) && !document.fullscreenElement) close(); };
+      document.addEventListener('keydown', onEsc);
+      function close() {
+        document.removeEventListener('keydown', onEsc); pl.destroy(); ov.remove(); overlay = null;
+        if (/\/post\/r\//.test(location.hash)) history.replaceState(null, '', `#/p/${projectId}/post`);
+        loadReview().then(() => { if (pane.isConnected) draw(); });
+      }
+      back.onclick = close;
+      overlay = { close, asset };
+      const m = location.hash.match(/\/post\/r\/[a-f0-9]{12}\/c(\d+)/); if (m) setTimeout(() => pl.select(Number(m[1])), 400);
+    }
+    function toNotes(asset, comments) {
+      let n = 0;
+      comments.filter((c) => !c.parent && !c.done && !notes().some((x) => x.rc === c.id)).forEach((c) => {
+        notes().push({ id: Production.newId(), version: asset.version, from: c.author, tc: Review.tc(c.tc, asset.fps, asset.start), text: c.text, status: 'open', at: Date.now(), rc: c.id }); n++;
+      });
+      if (n) changed(false);
+      Production.toast(t('rv_to_notes_done', { n }));
+    }
+    const tcToSec = (s, fps) => { const m = /^(\d{1,2}):(\d{2}):(\d{2})[:;.](\d{2})$/.exec(String(s).trim()); if (!m) return null; return (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) + (+m[4]) / Math.round(fps || 25); };
+    function edlDialog(asset, comments) {
+      const f = h('div', 'form');
+      const st = h('input'); st.value = '01:00:00:00'; st.placeholder = 'HH:MM:SS:FF';
+      const l = h('label'); l.append(h('span', '', t('rv_edl_start')), st);
+      f.append(h('p', 'muted small', t('rv_edl_hint')), l);
+      App.dialog(t('rv_edl'), f, t('rv_download'), () => {
+        const sec = tcToSec(st.value, asset.fps); if (sec == null) { st.focus(); throw Object.assign(new Error('x'), { code: 'bad_tc' }); }
+        Review.download(`${asset.name.replace(/\.[^.]+$/, '')}-markers.edl`, Review.toEDL(asset, comments, sec), 'text/plain');
+      });
+    }
+    function printComments(asset, comments) {
+      const node = h('div');
+      node.append(h('h1', '', verName(asset.version) || asset.name), h('p', '', asset.name));
+      const tb = h('table'); tb.innerHTML = `<thead><tr><th>#</th><th>${t('po_tc')}</th><th>${t('po_from')}</th><th>${t('po_note')}</th><th>${t('bk_status')}</th></tr></thead>`;
+      const bd = h('tbody'); tb.appendChild(bd);
+      comments.filter((c) => !c.parent).forEach((c, i) => { const tr = h('tr'); [String(i + 1), Review.tc(c.tc, asset.fps, asset.start) + (c.end != null ? ' – ' + Review.tc(c.end, asset.fps, asset.start) : ''), c.author,
+        c.text + comments.filter((r) => r.parent === c.id).map((r) => `\n↳ ${r.author}: ${r.text}`).join(''), t(c.done ? 'pon_done' : 'pon_open')].forEach((x) => { const td = h('td', '', x); td.style.whiteSpace = 'pre-wrap'; tr.appendChild(td); }); bd.appendChild(tr); });
+      node.appendChild(tb);
+      Production.printNode(node, 'table{width:100%;border-collapse:collapse;font-size:11pt}td,th{border-bottom:1px solid #ccc;padding:6px;text-align:left;vertical-align:top}th{font-size:9pt;text-transform:uppercase;color:#555}', asset.name);
+    }
+    function shareDialog(asset) {
+      const f = h('div', 'form');
+      const lab = (k, el) => { const l = h('label'); l.append(h('span', '', t(k)), el); return l; };
+      const nm = h('input'); nm.maxLength = 80; nm.placeholder = t('rv_link_name_ph');
+      const ex = h('select'); [[0, 'rv_never'], [7, 'rv_days7'], [30, 'rv_days30']].forEach(([d, k]) => { const o = h('option', '', t(k)); o.value = d; ex.appendChild(o); }); ex.value = 30;
+      const ck = (k, on) => { const i = h('input'); i.type = 'checkbox'; i.checked = on; const l = h('label', 'chk'); l.append(i, h('span', '', t(k))); return [l, i]; };
+      const [cl, cc] = ck('rv_allow_comments', true), [dl, dc] = ck('rv_allow_download', false);
+      const others = rv.assets.filter((a) => a.status === 'ready' && a.id !== asset.id);
+      const [al, ac] = ck('rv_include_all', false);
+      f.append(h('p', 'muted small', t('rv_share_hint')), lab('rv_link_name', nm), lab('rv_expires', ex), cl, dl);
+      if (others.length) f.appendChild(al);
+      // Links already made for this cut
+      const mine = rv.links.filter((l) => l.assets.includes(asset.id));
+      if (mine.length) {
+        const box = h('div', 'rv-links'); box.appendChild(h('div', 'tp-label', t('rv_links_existing')));
+        mine.forEach((l) => {
+          const row = h('div', 'rv-lrow'); const url = `${location.origin}/review.html?t=${l.token}`;
+          row.append(h('span', '', (l.name || t('rv_link')) + ' · ' + t('rv_views', { n: l.views }) + (l.expires ? ' · ' + t('rv_until', { d: I18N.fmtDate(l.expires) }) : '')));
+          const cp = h('button', 'btn ghost small', t('rv_copy')); cp.type = 'button'; cp.onclick = async () => { try { await navigator.clipboard.writeText(url); Production.toast(t('rv_link_copied')); } catch (e) { prompt('', url); } };
+          const rk = h('button', 'btn ghost small danger-text', t('rv_revoke')); rk.type = 'button'; rk.onclick = async () => { try { await Review.call('POST', `${base}/links/${l.token}/revoke`, {}); row.remove(); await loadReview(); } catch (e) { Production.toast(Production.errText(e)); } };
+          row.append(cp, rk); box.appendChild(row);
+        });
+        f.appendChild(box);
+      }
+      App.dialog(t('rv_share'), f, t('rv_make_link'), async () => {
+        const r = await Review.call('POST', `${base}/links`, { assets: ac.checked ? [asset.id, ...others.map((a) => a.id)] : [asset.id], name: nm.value.trim(), days: Number(ex.value), comments: cc.checked, download: dc.checked });
+        await loadReview();
+        setTimeout(() => linkReady(r.url, nm.value.trim()), 0);
+      });
+    }
+    function linkReady(url, who) {
+      const f = h('div', 'form');
+      const inp = h('input'); inp.value = url; inp.readOnly = true; inp.onclick = () => inp.select();
+      const row = h('div', 'rq-actions');
+      const cp = h('button', 'btn', '📋 ' + t('rv_copy')); cp.type = 'button'; cp.onclick = async () => { try { await navigator.clipboard.writeText(url); Production.toast(t('rv_link_copied')); } catch (e) { inp.select(); } };
+      const msg = t('rv_share_msg', { u: url });
+      const wa = h('a', 'btn ghost', 'WhatsApp'); wa.href = 'https://wa.me/?text=' + encodeURIComponent(msg); wa.target = '_blank'; wa.rel = 'noopener';
+      const em = h('a', 'btn ghost', t('email')); em.href = `mailto:?subject=${encodeURIComponent(t('rv_share_subject'))}&body=${encodeURIComponent(msg)}`;
+      row.append(cp, wa, em);
+      f.append(h('p', '', t('rv_link_ready', { n: who || t('rv_your_client') })), inp, row);
+      App.dialog(t('rv_share'), f, t('rv_done'), () => {});
+      setTimeout(() => inp.select(), 50);
+    }
+    function settingsDialog(asset) {
+      const f = h('div', 'form');
+      const lab = (k, el) => { const l = h('label'); l.append(h('span', '', t(k)), el); return l; };
+      const nm = h('input'); nm.maxLength = 160; nm.value = asset.name;
+      const fps = h('select'); [23.976, 24, 25, 29.97, 30, 50, 59.94, 60].forEach((x) => { const o = h('option', '', String(x)); o.value = x; fps.appendChild(o); }); fps.value = String(asset.fps);
+      if (fps.selectedIndex < 0) fps.value = '25';
+      const st = h('input'); st.value = Review.tc(0, asset.fps, asset.start); st.placeholder = 'HH:MM:SS:FF';
+      const g = h('div', 'gr-grid'); g.append(lab('rv_fps', fps), lab('rv_start_tc', st));
+      f.append(lab('po_v_name', nm), g, h('p', 'muted small', t('rv_settings_hint')));
+      const close = App.dialog(t('rv_settings'), f, t('save'), async () => {
+        const sec = tcToSec(st.value, Number(fps.value)); if (sec == null) { st.focus(); throw Object.assign(new Error('x'), { code: 'bad_tc' }); }
+        await Review.call('POST', `${base}/assets/${asset.id}`, { name: nm.value.trim(), fps: Number(fps.value), start: sec });
+        await loadReview(); openReview(asset.id);
+      });
+      const acts = close.el.querySelector('.modal-actions');
+      if (asset.status === 'ready') {
+        const ar = h('button', 'btn ghost', t('rv_archive')); ar.type = 'button'; ar.title = t('rv_archive_hint');
+        ar.onclick = () => { close(); App.dialog(t('rv_archive'), h('p', '', t('rv_archive_q', { n: asset.name })), t('rv_archive'), async () => { await Review.call('POST', `${base}/assets/${asset.id}/archive`, {}); if (overlay) overlay.close(); }); };
+        acts.prepend(ar);
+      }
+      const del = h('button', 'btn ghost danger-text', t('delete')); del.type = 'button';
+      del.onclick = () => { close(); App.dialog(t('delete'), h('p', '', t('rv_delete_file_q', { n: asset.name })), t('delete'), async () => { await Review.call('POST', `${base}/assets/${asset.id}/delete`, {}); if (overlay) overlay.close(); }, true); };
+      acts.prepend(del);
+    }
+
     function versionDialog(v) {
       const isNew = !v;
       const x = v ? { ...v } : { id: Production.newId(), name: 'v' + (versions().length + 1), date: today, link: '', notes: '', status: 'cutting' };
@@ -280,8 +510,13 @@
       try { await saver.load(() => ({ versions: [], notes: [], deliverables: [], rounds: '' })); } catch (e) { body.innerHTML = ''; body.appendChild(h('p', 'error', Production.errText(e))); return; }
       if (!pane.isConnected) return;
       draw();
+      await loadReview();
+      if (!pane.isConnected) return;
+      draw();
+      const dl = location.hash.match(/\/post\/r\/([a-f0-9]{12})/); // a link from the activity bell
+      if (dl) openReview(dl[1]);
     })();
-    return { relabel() { if (saver.data) draw(); }, flush: () => saver.flush(), destroy() { saver.flush(); } };
+    return { relabel() { if (saver.data) draw(); }, flush: () => saver.flush(), destroy() { saver.flush(); window.removeEventListener('beforeunload', beforeUnload); if (overlay) overlay.close(); } };
   }
 
   window.Post = { mount, PRESETS };

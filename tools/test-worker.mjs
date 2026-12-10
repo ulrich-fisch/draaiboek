@@ -2,6 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import worker from '../src/worker.js';
 import { md5, pfEncode } from '../src/payfast.js';
+import { makeBucket } from './r2-mock.mjs';
 const sql = new DatabaseSync(':memory:');
 const stmt = (q) => { let args = []; const o = {
   bind: (...a) => { args = a; return o; },
@@ -10,10 +11,7 @@ const stmt = (q) => { let args = []; const o = {
   all: async () => ({ results: sql.prepare(q).all(...args) }),
   _exec: () => /^\s*(SELECT|PRAGMA)/i.test(q) ? { results: sql.prepare(q).all(...args) } : (sql.prepare(q).run(...args), { results: [] }) }; return o; };
 const DB = { prepare: stmt, batch: async (list) => list.map((s) => s._exec()) };
-const store = new Map();
-const FILES = { put: async (k, v, o) => { store.set(k, { body: new Uint8Array(v), httpMetadata: o.httpMetadata }); },
-  get: async (k) => store.get(k) || null, delete: async (k) => { [].concat(k).forEach((x) => store.delete(x)); },
-  list: async ({ prefix }) => ({ objects: [...store.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }) };
+const FILES = makeBucket(), store = FILES.store; // in-memory R2 stand-in (tools/r2-mock.mjs)
 const env = { DB, FILES, ASSETS: { fetch: async (req) => new Response('PAGE ' + new URL(req.url).pathname) } };
 const call = (path, opts = {}, cookie) => worker.fetch(new Request('https://x.test' + path, {
   ...opts, headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}), ...(opts.headers || {}) } }), env);
@@ -416,6 +414,71 @@ await post('/api/team', { email: 'coord@studio.co', role: 'producer' }, TO);
 sql.prepare('UPDATE users SET trial_ends = ? WHERE id = ?').run(Date.now() - 1000, TOid);
 t('team: workspace closes when owner has no Pro', (await wcall('/api/projects', CO)).status === 403 && (await (await call('/api/me', {}, CO)).json()).workspaces.length === 0);
 t('team: adding needs Pro', (await post('/api/team', { email: 'new@studio.co', role: 'producer' }, TO)).status === 402);
+
+// ---- Video review (Frame.io style) ----
+sql.prepare('DELETE FROM attempts').run();
+const RV = await reg('editor@cuts.co', 'Edie'), RX = await reg('viewer@cuts.co', 'Vee'), RS = await reg('stranger2@cuts.co', 'Sid');
+const RP = (await (await post('/api/projects', { title: 'Coffee ad' }, RV)).json()).project;
+await post(`/api/projects/${RP.id}/members`, { email: 'viewer@cuts.co', role: 'viewer' }, RV);
+const rjson = (path, body, cookie) => post(path, body, cookie);
+const rraw = (path, bytes, cookie, type = 'application/octet-stream') => call(path, { method: 'POST', body: bytes, headers: { 'Content-Type': type } }, cookie);
+t('review: bad file type refused', (await rjson(`/api/projects/${RP.id}/review/upload`, { name: 'x.mov', mime: 'video/x-prores', size: 100 }, RV)).status === 415);
+t('review: viewer cannot upload', (await rjson(`/api/projects/${RP.id}/review/upload`, { name: 'v1.mp4', mime: 'video/mp4', size: 100 }, RX)).status === 403);
+t('review: over the storage quota refused', (await rjson(`/api/projects/${RP.id}/review/upload`, { name: 'huge.mp4', mime: 'video/mp4', size: 6 * 1024 ** 3 }, RV)).status === 402);
+const vid = new Uint8Array(30000).map((_, i) => i % 251);
+r = await rjson(`/api/projects/${RP.id}/review/upload`, { name: 'Rough cut V1.mp4', mime: 'video/mp4', size: vid.length, duration: 62.5, fps: 25, version: 'v1' }, RV);
+const up = await r.json();
+t('review: upload started', r.status === 200 && /^[a-f0-9]{12}$/.test(up.id) && up.part_size > 0);
+const p1 = await (await rraw(`/api/projects/${RP.id}/review/upload/${up.id}/part/1`, vid.slice(0, 20000), RV)).json();
+const p2 = await (await rraw(`/api/projects/${RP.id}/review/upload/${up.id}/part/2`, vid.slice(20000), RV)).json();
+t('review: parts uploaded', !!p1.etag && !!p2.etag);
+r = await rjson(`/api/projects/${RP.id}/review/upload/${up.id}/complete`, { parts: [{ part: 2, etag: p2.etag }, { part: 1, etag: p1.etag }] }, RV);
+t('review: upload completed, file joined in order', r.status === 200 && store.get(`p${RP.id}/review/${up.id}.mp4`).body.length === 30000 && store.get(`p${RP.id}/review/${up.id}.mp4`).body[20000] === vid[20000]);
+r = await call(`/api/projects/${RP.id}/review/assets/${up.id}/file`, { headers: { Range: 'bytes=100-199' } }, RX);
+const chunk = new Uint8Array(await r.arrayBuffer());
+t('review: player can seek (range request)', r.status === 206 && r.headers.get('Content-Range') === 'bytes 100-199/30000' && chunk.length === 100 && chunk[0] === vid[100]);
+t('review: stranger cannot watch', (await call(`/api/projects/${RP.id}/review/assets/${up.id}/file`, {}, RS)).status === 404);
+let rv = await (await call(`/api/projects/${RP.id}/review`, {}, RV)).json();
+t('review: list shows the cut + storage used', rv.assets.length === 1 && rv.assets[0].name === 'Rough cut V1.mp4' && rv.assets[0].version === 'v1' && rv.usage.used === 30000 && rv.usage.quota === 5 * 1024 ** 3);
+r = await rjson(`/api/projects/${RP.id}/review/assets/${up.id}/comments`, { tc: 12.48, end: 15, text: 'Logo too small here', drawing: { color: '#ff0', paths: [[0.1, 0.1, 0.5, 0.5]] } }, RX);
+const c1 = (await r.json()).id;
+t('review: viewer can comment with a range + drawing', r.status === 200 && c1 > 0);
+t('review: reply', (await rjson(`/api/projects/${RP.id}/review/assets/${up.id}/comments`, { parent: c1, text: 'Fixed in V2' }, RV)).status === 200);
+let rcl = (await (await call(`/api/projects/${RP.id}/review/assets/${up.id}/comments`, {}, RX)).json()).comments;
+t("review: comments come back with time, range, drawing, own flag", rcl.length === 2 && rcl[0].tc === 12.48 && rcl[0].end === 15 && rcl[0].drawing.paths.length === 1 && rcl[0].own === true && rcl[1].parent === c1 && rcl[1].tc === 12.48);
+t('review: viewer cannot mark done', (await rjson(`/api/projects/${RP.id}/review/comments/${c1}`, { done: true }, RX)).status === 403);
+t('review: editor marks done', (await rjson(`/api/projects/${RP.id}/review/comments/${c1}`, { done: true }, RV)).status === 200);
+// Client review link
+r = await rjson(`/api/projects/${RP.id}/review/links`, { assets: [up.id], name: 'Client', days: 7, download: false }, RV);
+const lk = await r.json();
+t('review: link created', r.status === 200 && /^[a-f0-9]{24}$/.test(lk.token) && lk.url.includes('review.html?t='));
+t('review: viewer cannot make links', (await rjson(`/api/projects/${RP.id}/review/links`, { assets: [up.id] }, RX)).status === 403);
+let pubI = await (await call(`/api/review/${lk.token}`)).json();
+t('review: public link shows the cut, no account needed', pubI.project === 'Coffee ad' && pubI.assets.length === 1 && pubI.comments === true && pubI.download === false);
+t('review: public file streams', (await call(`/api/review/${lk.token}/file/${up.id}`, { headers: { Range: 'bytes=0-9' } })).status === 206);
+t('review: download refused when not allowed', !(await call(`/api/review/${lk.token}/file/${up.id}?download=1`)).headers.get('Content-Disposition'));
+r = await call(`/api/review/${lk.token}/comments/${up.id}`, { method: 'POST', body: JSON.stringify({ name: 'Mia (client)', guest: 'g-123', tc: 30, text: 'Love the music' }) });
+const gc = (await r.json()).id;
+t('review: client comments', r.status === 200 && gc > 0);
+t('review: client needs a name', (await call(`/api/review/${lk.token}/comments/${up.id}`, { method: 'POST', body: JSON.stringify({ guest: 'g-1', tc: 1, text: 'x' }) })).status === 400);
+let pc = (await (await call(`/api/review/${lk.token}/comments/${up.id}`, { headers: { 'X-Guest': 'g-123' } })).json()).comments;
+t('review: client sees all comments, own marked', pc.length === 3 && pc.find((c) => c.id === gc).own === true && pc.find((c) => c.id === c1).own === false);
+t('review: client cannot edit someone else\'s comment', (await call(`/api/review/${lk.token}/comments/${up.id}/${c1}`, { method: 'POST', body: JSON.stringify({ guest: 'g-123', text: 'hack' }) })).status === 404);
+t('review: client edits own comment', (await call(`/api/review/${lk.token}/comments/${up.id}/${gc}`, { method: 'POST', body: JSON.stringify({ guest: 'g-123', text: 'Love the music!' }) })).status === 200);
+t('review: client approves', (await call(`/api/review/${lk.token}/approve/${up.id}`, { method: 'POST', body: JSON.stringify({ name: 'Mia (client)' }) })).status === 200
+  && (await (await call(`/api/projects/${RP.id}/review`, {}, RV)).json()).assets[0].approved_by === 'Mia (client)');
+let ract = await (await call('/api/activity', {}, RV)).json();
+t('review: owner bell shows client comment + approval', ract.items.some((i) => i.kind === 'review_comment' && i.actor === 'Mia (client)' && i.ref === up.id) && ract.items.some((i) => i.kind === 'review_approved'));
+t('review: link revoked', (await rjson(`/api/projects/${RP.id}/review/links/${lk.token}/revoke`, {}, RV)).status === 200 && (await call(`/api/review/${lk.token}`)).status === 404);
+t('review: bad token', (await call('/api/review/' + 'a'.repeat(24))).status === 404);
+// Archive frees storage but keeps comments; delete removes everything
+t('review: archive keeps comments, frees storage', (await rjson(`/api/projects/${RP.id}/review/assets/${up.id}/archive`, {}, RV)).status === 200
+  && !store.has(`p${RP.id}/review/${up.id}.mp4`) && (await (await call(`/api/projects/${RP.id}/review`, {}, RV)).json()).usage.used === 0
+  && (await (await call(`/api/projects/${RP.id}/review/assets/${up.id}/comments`, {}, RV)).json()).comments.length === 3);
+const up2 = await (await rjson(`/api/projects/${RP.id}/review/upload`, { name: 'v2.mp4', mime: 'video/mp4', size: 10 }, RV)).json();
+await rraw(`/api/projects/${RP.id}/review/upload/${up2.id}/part/1`, new Uint8Array(10), RV);
+t('review: abort cleans up', (await rjson(`/api/projects/${RP.id}/review/upload/${up2.id}/abort`, {}, RV)).status === 200 && !sql.prepare('SELECT 1 FROM review_assets WHERE id = ?').get(up2.id));
+t('review: project delete removes review data', (await post(`/api/projects/${RP.id}/delete`, {}, RV)).status === 200 && !sql.prepare('SELECT 1 FROM review_comments WHERE project_id = ?').get(RP.id) && !sql.prepare('SELECT 1 FROM review_assets WHERE project_id = ?').get(RP.id));
 
 // Account deletion
 r = await post('/api/projects', { title: 'B film' }, B); const PB = (await r.json()).project;

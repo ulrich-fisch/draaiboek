@@ -23,6 +23,9 @@
       case 'comment': return { icon: '💬', text: t('ac_comment', { a, p }), sub: d.text ? '“' + d.text + '”' : '', href: `#/p/${it.project}/script` };
       case 'edit': return { icon: '✎', text: t('ac_edit', { a, m: t('mod_' + it.ref).toLowerCase(), p }), href: `#/p/${it.project}/${it.ref}` };
       case 'new_project': return { icon: '＋', text: t('ac_new_project', { a, p }), href: `#/p/${it.project}/script` };
+      case 'review_comment': return { icon: '🎬', text: t('ac_review_comment', { a, f: d.file || '', p }), sub: d.text ? '“' + d.text + '”' : '', href: `#/p/${it.project}/post/r/${it.ref}` };
+      case 'review_approved': return { icon: '✓', cls: 'ok', text: t('ac_review_approved', { a, f: d.file || '', p }), href: `#/p/${it.project}/post/r/${it.ref}` };
+      case 'review_upload': return { icon: '⬆', text: t('ac_review_upload', { a, f: d.file || '', p }), href: `#/p/${it.project}/post/r/${it.ref}` };
       case 'edit_doc': return { icon: '✎', text: t('ac_edit_doc', { a, m: t(AREA[it.ref] || 'ac_something').toLowerCase() }), href: AREA_HREF[it.ref] || '#/' };
       default: return { icon: '•', text: a, href: '#/' };
     }
